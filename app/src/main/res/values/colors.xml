@@ -1,11 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="app_background">#0B1020</color>
-    <color name="toolbar_background">#11182A</color>
-    <color name="control_background">#1D2842</color>
-    <color name="control_focused">#325EA8</color>
-    <color name="text_primary">#F7FAFF</color>
-    <color name="text_secondary">#AEBBD1</color>
-    <color name="accent">#68A4FF</color>
-    <color name="cursor">#FFFFFF</color>
-</resources>
+<?xml version="1.0" encoding="utf-8"?><resources><color name="navy_950">#EDF3F9</color><color name="navy_900">#F8FBFF</color><color name="navy_800">#DCE9F6</color><color name="blue_500">#2479D8</color><color name="focus">#095BB8</color><color name="toolbar_text">#17243A</color><color name="white">#FFFFFF</color><color name="light_bg">#EDF3F9</color><color name="light_surface">#FFFFFF</color><color name="dark_text">#17243A</color></resources>
