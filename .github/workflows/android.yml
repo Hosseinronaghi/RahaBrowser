@@ -1,0 +1,175 @@
+name: RahaTVBrowser build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+      - player-0.7.0-rc2
+  pull_request:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Validate and build universal APK plus AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+
+      - name: Validate Android resources
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ ! -d "app/src/main/res" ]; then
+            echo "Android resource directory was not found."
+            exit 1
+          fi
+
+          bad_files="$(
+            find app/src/main/res -type f               ! \(                 -name '*.xml' -o                 -name '*.png' -o                 -name '*.webp' -o                 -name '*.jpg' -o                 -name '*.jpeg' -o                 -name '*.ttf' -o                 -name '*.otf' -o                 -name '*.ttc'               \) -print
+          )"
+
+          if [ -n "$bad_files" ]; then
+            echo "Invalid files inside app/src/main/res:"
+            printf '%s\n' "$bad_files"
+            exit 1
+          fi
+
+          duplicate_resources="$(
+            find app/src/main/res -type f -printf '%h/%f\n'               | awk '
+                  {
+                    full=$0
+                    name=$0
+                    sub(/^.*\//, "", name)
+                    sub(/\.[^.]+$/, "", name)
+
+                    dir=full
+                    sub(/\/[^/]+$/, "", dir)
+
+                    key=dir "/" name
+                    count[key]++
+                    files[key]=files[key] "\n  - " full
+                  }
+                  END {
+                    for (key in count) {
+                      if (count[key] > 1) {
+                        print key files[key]
+                      }
+                    }
+                  }
+                '
+          )"
+
+          if [ -n "$duplicate_resources" ]; then
+            echo "Duplicate Android resource names detected:"
+            printf '%s\n' "$duplicate_resources"
+            exit 1
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.13'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager             'platforms;android-36'             'build-tools;35.0.0'             'platform-tools'
+
+      - name: Prepare permanent signing on the default branch
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          RAHA_KEYSTORE_BASE64: ${{ secrets.RAHA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RAHA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RAHA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RAHA_KEY_PASSWORD }}
+          EXPECTED_SIGNER: ${{ vars.RAHA_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "${RAHA_KEYSTORE_BASE64:-}" ]; then
+            if [ -z "${STORE_PASSWORD:-}" ] ||                [ -z "${KEY_ALIAS:-}" ] ||                [ -z "${KEY_PASSWORD:-}" ]; then
+              echo "The keystore secret exists, but one or more signing secrets are missing."
+              exit 1
+            fi
+
+            [[ "${EXPECTED_SIGNER,,}" =~ ^[a-f0-9]{64}$ ]] || { echo "Set RAHA_SIGNER_SHA256 before signing."; exit 1; }
+            echo "RAHA_EXPECTED_SIGNER=${EXPECTED_SIGNER,,}" >> "$GITHUB_ENV"
+            printf '%s' "$RAHA_KEYSTORE_BASE64"               | base64 --decode               > "$RUNNER_TEMP/raha-release.jks"
+
+            echo "RAHA_SIGNING_ENABLED=true" >> "$GITHUB_ENV"
+            echo "RAHA_KEYSTORE_FILE=$RUNNER_TEMP/raha-release.jks" >> "$GITHUB_ENV"
+            echo "RAHA_KEYSTORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "RAHA_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "RAHA_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
+            echo "Permanent release signing is enabled."
+          else
+            echo "RAHA_SIGNING_ENABLED=false" >> "$GITHUB_ENV"
+            echo "Permanent release signing is not configured."
+          fi
+
+      - name: Build universal APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:assembleCompact :app:lintCompact
+
+      - name: Build release AAB
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace             -PrahaBundleBuild=true             :app:bundleRelease
+
+      - name: Collect and inspect outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-files
+          cp app/build/outputs/apk/compact/*.apk release-files/RahaTVBrowser-universal.apk
+          cp app/build/outputs/bundle/release/*.aab release-files/RahaTVBrowser-release.aab
+          unzip -l release-files/RahaTVBrowser-universal.apk > release-files/APK-CONTENTS.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs release-files/RahaTVBrowser-universal.apk > release-files/SIGNATURE.txt
+          apk=release-files/RahaTVBrowser-universal.apk
+          id="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/^package: name='\([^']*\)'.*/\1/p")"
+          if [[ "${RAHA_SIGNING_ENABLED:-false}" == true ]]; then
+            test "$id" = com.raha.browser.tv
+            actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release-files/SIGNATURE.txt)"
+            test "${actual,,}" = "$RAHA_EXPECTED_SIGNER"
+          else
+            test "$id" = com.raha.browser.tv.preview
+            mv "$apk" release-files/RahaBrowser-preview.apk
+          fi
+          du -b release-files/*.apk release-files/*.aab > release-files/SIZES.txt
+          (cd release-files && sha256sum *.apk *.aab > SHA256SUMS.txt)
+
+      - name: Upload outputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: raha-tv-browser-debug-and-unsigned-bundle
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 6

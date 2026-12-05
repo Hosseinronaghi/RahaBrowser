@@ -7,74 +7,72 @@ import android.graphics.Path;
 import android.util.AttributeSet;
 import android.view.View;
 
-/** Draws a high-contrast virtual mouse pointer over GeckoView. */
-public final class CursorOverlayView extends View {
-    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private float cursorX;
-    private float cursorY;
-    private boolean initialized;
+public class CursorOverlayView extends View {
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float x = 420f;
+    private float y = 280f;
+    private boolean visible;
+    private float clickPulse;
+    private float speed = 28f;
 
     public CursorOverlayView(Context context, AttributeSet attrs) {
         super(context, attrs);
         setWillNotDraw(false);
-        fillPaint.setColor(0xFFFFFFFF);
-        fillPaint.setStyle(Paint.Style.FILL);
-        strokePaint.setColor(0xFF111111);
-        strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeWidth(dp(2));
+        fill.setColor(0xFFF7FAFC);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(3f);
+        stroke.setColor(0xFF0D1B2A);
     }
 
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        if (!initialized && w > 0 && h > 0) {
-            cursorX = w / 2f;
-            cursorY = h / 2f;
-            initialized = true;
-        }
-        clamp();
-    }
+    public void setSpeed(float value) { speed = Math.max(8f, Math.min(60f, value)); }
+    public float speed() { return speed; }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-        float s = dp(26);
-        Path pointer = new Path();
-        pointer.moveTo(cursorX, cursorY);
-        pointer.lineTo(cursorX, cursorY + s);
-        pointer.lineTo(cursorX + s * 0.28f, cursorY + s * 0.72f);
-        pointer.lineTo(cursorX + s * 0.52f, cursorY + s * 1.12f);
-        pointer.lineTo(cursorX + s * 0.70f, cursorY + s * 1.02f);
-        pointer.lineTo(cursorX + s * 0.47f, cursorY + s * 0.64f);
-        pointer.lineTo(cursorX + s * 0.86f, cursorY + s * 0.58f);
-        pointer.close();
-        canvas.drawPath(pointer, fillPaint);
-        canvas.drawPath(pointer, strokePaint);
-    }
-
-    public void moveBy(float dx, float dy) {
-        cursorX += dx;
-        cursorY += dy;
-        clamp();
+    public void move(float dx, float dy) {
+        visible = true;
+        x = Math.max(8f, Math.min(getWidth() - 24f, x + dx));
+        y = Math.max(8f, Math.min(getHeight() - 24f, y + dy));
         invalidate();
     }
 
-    public float getCursorX() {
-        return cursorX;
+    public void hideCursor() {
+        visible = false;
+        invalidate();
     }
 
-    public float getCursorY() {
-        return cursorY;
+    public void showCursor() {
+        visible = true;
+        invalidate();
     }
 
-    private void clamp() {
-        float margin = dp(4);
-        cursorX = Math.max(margin, Math.min(Math.max(margin, getWidth() - dp(28)), cursorX));
-        cursorY = Math.max(margin, Math.min(Math.max(margin, getHeight() - dp(32)), cursorY));
+    public float getCursorX() { return x; }
+    public float getCursorY() { return y; }
+
+    public void showClickFeedback() {
+        clickPulse = 1f;
+        animate().setDuration(180).withEndAction(() -> {
+            clickPulse = 0f;
+            invalidate();
+        }).start();
+        invalidate();
     }
 
-    private float dp(float value) {
-        return value * getResources().getDisplayMetrics().density;
+    @Override protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (!visible) return;
+        Path p = new Path();
+        p.moveTo(x, y);
+        p.lineTo(x, y + 32);
+        p.lineTo(x + 9, y + 24);
+        p.lineTo(x + 17, y + 40);
+        p.lineTo(x + 24, y + 36);
+        p.lineTo(x + 16, y + 21);
+        p.lineTo(x + 30, y + 20);
+        p.close();
+        canvas.drawPath(p, fill);
+        canvas.drawPath(p, stroke);
+        if (clickPulse > 0f) {
+            canvas.drawCircle(x + 6, y + 8, 22f, stroke);
+        }
     }
 }

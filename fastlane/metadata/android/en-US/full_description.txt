@@ -1,3 +1,1 @@
-Browse the web on Android TV with a D-pad friendly interface, Bluetooth or USB mouse and keyboard support, and a virtual cursor. Raha Browser uses Mozilla GeckoView, supports URL entry and Google web search, handles full-screen web video, and can open links from other apps.
-
-Raha Browser is an independent open-source project and is not affiliated with or endorsed by Mozilla or Google.
+RahaTVBrowser is an open-source browser designed for Android TV. Browse with a remote, mouse or keyboard; save favorites; use tabs, private mode and voice search; play detected streams with a native Media3 player; open local media from USB; and import your own M3U/M3U8 IPTV playlists. No channels are bundled with the app.
