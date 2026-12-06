@@ -1,3 +1,7 @@
+# 0.7.0 RC3
+
+Flat two-color launcher icon and TV branding. Dedicated RC1 upgrade signing track, with application ID and certificate checks. Separate QA and official signing tracks.
+
 # 0.7.0 RC2
 
 Clean full screen, categorized playback settings, lazy tabs, background IPTV processing and JSON backup. See docs/RC2-TV-FA.md.

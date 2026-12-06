@@ -2,6 +2,15 @@ name: RahaTVBrowser build
 
 on:
   workflow_dispatch:
+    inputs:
+      signing:
+        description: APK signing track (signed tracks require main)
+        type: choice
+        options:
+          - qa
+          - official
+          - rc1-upgrade
+        default: qa
   push:
     branches:
       - main
@@ -97,39 +106,62 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager             'platforms;android-36'             'build-tools;35.0.0'             'platform-tools'
 
-      - name: Prepare permanent signing on the default branch
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - name: Select QA by default
+        shell: bash
+        run: echo "RAHA_SIGNING_MODE=qa" >> "$GITHUB_ENV"
+
+      - name: Configure signing track
+        if: github.event_name == 'workflow_dispatch' && (inputs.signing == 'official' || inputs.signing == 'rc1-upgrade')
         shell: bash
         env:
-          RAHA_KEYSTORE_BASE64: ${{ secrets.RAHA_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.RAHA_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.RAHA_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.RAHA_KEY_PASSWORD }}
-          EXPECTED_SIGNER: ${{ vars.RAHA_SIGNER_SHA256 }}
+          MODE: ${{ inputs.signing || 'qa' }}
+          EXPECTED_OFFICIAL: ${{ vars.RAHA_SIGNER_SHA256 }}
+          OFFICIAL_STORE: ${{ secrets.RAHA_KEYSTORE_BASE64 }}
+          OFFICIAL_STORE_PASS: ${{ secrets.RAHA_KEYSTORE_PASSWORD }}
+          OFFICIAL_ALIAS: ${{ secrets.RAHA_KEY_ALIAS }}
+          OFFICIAL_KEY_PASS: ${{ secrets.RAHA_KEY_PASSWORD }}
+          RC1_STORE: ${{ secrets.RAHA_RC1_KEYSTORE_BASE64 }}
+          RC1_STORE_PASS: ${{ secrets.RAHA_RC1_KEYSTORE_PASSWORD }}
+          RC1_ALIAS: ${{ secrets.RAHA_RC1_KEY_ALIAS }}
+          RC1_KEY_PASS: ${{ secrets.RAHA_RC1_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-
-          if [ -n "${RAHA_KEYSTORE_BASE64:-}" ]; then
-            if [ -z "${STORE_PASSWORD:-}" ] ||                [ -z "${KEY_ALIAS:-}" ] ||                [ -z "${KEY_PASSWORD:-}" ]; then
-              echo "The keystore secret exists, but one or more signing secrets are missing."
-              exit 1
-            fi
-
-            [[ "${EXPECTED_SIGNER,,}" =~ ^[a-f0-9]{64}$ ]] || { echo "Set RAHA_SIGNER_SHA256 before signing."; exit 1; }
-            echo "RAHA_EXPECTED_SIGNER=${EXPECTED_SIGNER,,}" >> "$GITHUB_ENV"
-            printf '%s' "$RAHA_KEYSTORE_BASE64"               | base64 --decode               > "$RUNNER_TEMP/raha-release.jks"
-
-            echo "RAHA_SIGNING_ENABLED=true" >> "$GITHUB_ENV"
-            echo "RAHA_KEYSTORE_FILE=$RUNNER_TEMP/raha-release.jks" >> "$GITHUB_ENV"
-            echo "RAHA_KEYSTORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "RAHA_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "RAHA_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-
-            echo "Permanent release signing is enabled."
-          else
-            echo "RAHA_SIGNING_ENABLED=false" >> "$GITHUB_ENV"
-            echo "Permanent release signing is not configured."
-          fi
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || {
+            echo "Signed APKs must be built by manually running this workflow on main."
+            exit 1
+          }
+          case "$MODE" in
+            official)
+              store="$OFFICIAL_STORE"; store_pass="$OFFICIAL_STORE_PASS"
+              alias="$OFFICIAL_ALIAS"; key_pass="$OFFICIAL_KEY_PASS"
+              expected="${EXPECTED_OFFICIAL,,}"
+              ;;
+            rc1-upgrade)
+              store="$RC1_STORE"; store_pass="$RC1_STORE_PASS"
+              alias="$RC1_ALIAS"; key_pass="$RC1_KEY_PASS"
+              expected="7294cb62633dd9dbc17fca6ab1251d0bf5f4550f352101d489a699e688dfe558"
+              ;;
+            *) exit 1 ;;
+          esac
+          [[ -n "$store" && -n "$store_pass" && -n "$alias" && -n "$key_pass" && "$expected" =~ ^[a-f0-9]{64}$ ]] || {
+            echo "Missing keystore, credentials, or expected signer fingerprint for $MODE."
+            exit 1
+          }
+          umask 077
+          keystore="$RUNNER_TEMP/raha-release.jks"
+          printf '%s' "$store" | base64 --decode > "$keystore"
+          export RAHA_CHECK_STORE_PASS="$store_pass"
+          LC_ALL=C keytool -exportcert -keystore "$keystore" -storepass:env RAHA_CHECK_STORE_PASS -alias "$alias" > "$RUNNER_TEMP/raha-signer.der"
+          actual="$(sha256sum "$RUNNER_TEMP/raha-signer.der" | cut -d' ' -f1)"
+          [[ "$actual" == "$expected" ]] || { echo "Keystore signer does not match the pinned certificate."; exit 1; }
+          {
+            echo "RAHA_SIGNING_MODE=$MODE"
+            echo "RAHA_EXPECTED_SIGNER=$expected"
+            echo "RAHA_KEYSTORE_FILE=$keystore"
+            echo "RAHA_KEYSTORE_PASSWORD=$store_pass"
+            echo "RAHA_KEY_ALIAS=$alias"
+            echo "RAHA_KEY_PASSWORD=$key_pass"
+          } >> "$GITHUB_ENV"
 
       - name: Build universal APK
         shell: bash
@@ -138,6 +170,7 @@ jobs:
           gradle --no-daemon --stacktrace :app:assembleCompact :app:lintCompact
 
       - name: Build release AAB
+        if: inputs.signing == 'official'
         shell: bash
         run: |
           set -euo pipefail
@@ -149,27 +182,41 @@ jobs:
           set -euo pipefail
           mkdir -p release-files
           cp app/build/outputs/apk/compact/*.apk release-files/RahaTVBrowser-universal.apk
-          cp app/build/outputs/bundle/release/*.aab release-files/RahaTVBrowser-release.aab
+          if [[ "$RAHA_SIGNING_MODE" == official ]]; then
+            cp app/build/outputs/bundle/release/*.aab release-files/RahaBrowser-release.aab
+          fi
           unzip -l release-files/RahaTVBrowser-universal.apk > release-files/APK-CONTENTS.txt
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs release-files/RahaTVBrowser-universal.apk > release-files/SIGNATURE.txt
           apk=release-files/RahaTVBrowser-universal.apk
           id="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/^package: name='\([^']*\)'.*/\1/p")"
-          if [[ "${RAHA_SIGNING_ENABLED:-false}" == true ]]; then
-            test "$id" = com.raha.browser.tv
+          case "$RAHA_SIGNING_MODE" in
+            official) expected_id=com.raha.browser.tv; name=RahaBrowser-release.apk ;;
+            rc1-upgrade) expected_id=com.raha.browser.tv.preview; name=RahaBrowser-rc1-upgrade.apk ;;
+            qa) expected_id=com.raha.browser.tv.qa; name=RahaBrowser-qa.apk ;;
+            *) exit 1 ;;
+          esac
+          test "$id" = "$expected_id"
+          version_code="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/.*versionCode='\([0-9]*\)'.*/\1/p")"
+          test "$version_code" -gt 20
+          if [[ "$RAHA_SIGNING_MODE" != qa ]]; then
             actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release-files/SIGNATURE.txt)"
             test "${actual,,}" = "$RAHA_EXPECTED_SIGNER"
-          else
-            test "$id" = com.raha.browser.tv.preview
-            mv "$apk" release-files/RahaBrowser-preview.apk
+            test "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' release-files/SIGNATURE.txt)" -eq 1
           fi
-          du -b release-files/*.apk release-files/*.aab > release-files/SIZES.txt
-          (cd release-files && sha256sum *.apk *.aab > SHA256SUMS.txt)
+          mv "$apk" "release-files/$name"
+          (cd release-files && shopt -s nullglob && du -b *.apk *.aab > SIZES.txt && sha256sum *.apk *.aab > SHA256SUMS.txt)
 
       - name: Upload outputs
         uses: actions/upload-artifact@v7
         with:
-          name: raha-tv-browser-debug-and-unsigned-bundle
+          name: RahaBrowser-${{ inputs.signing || 'qa' }}
           path: release-files/*
           if-no-files-found: error
           retention-days: 30
           compression-level: 6
+
+
+      - name: Remove temporary signing files
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/raha-release.jks" "$RUNNER_TEMP/raha-signer.der"

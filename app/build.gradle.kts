@@ -2,8 +2,9 @@ plugins {
     id("com.android.application")
 }
 
-val bundleBuild = providers.gradleProperty("rahaBundleBuild").orNull == "true"
-val signingEnabled = System.getenv("RAHA_SIGNING_ENABLED") == "true"
+val signingMode = System.getenv("RAHA_SIGNING_MODE") ?: "qa"
+require(signingMode in setOf("qa", "official", "rc1-upgrade")) { "Unknown RAHA_SIGNING_MODE" }
+val signingEnabled = signingMode != "qa"
 
 android {
     namespace = "com.raha.browser.tv"
@@ -13,8 +14,8 @@ android {
         applicationId = "com.raha.browser.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.7.0-rc2"
+        versionCode = 21
+        versionName = "0.7.0-rc3"
 
         vectorDrawables.useSupportLibrary = true
     }
@@ -37,7 +38,10 @@ android {
         }
         create("compact") {
             initWith(getByName("release"))
-            if (!signingEnabled) { applicationIdSuffix = ".preview"; versionNameSuffix = "-preview" }
+            when (signingMode) {
+                "qa" -> { applicationIdSuffix = ".qa"; versionNameSuffix = "-qa" }
+                "rc1-upgrade" -> { applicationIdSuffix = ".preview"; versionNameSuffix = "-preview" }
+            }
             isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
@@ -48,7 +52,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (signingEnabled) signingConfig = signingConfigs.getByName("rahaRelease")
+            if (signingMode == "official") signingConfig = signingConfigs.getByName("rahaRelease")
         }
     }
 
