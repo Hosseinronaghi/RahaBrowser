@@ -214,7 +214,7 @@ public class MainActivity extends AppCompatActivity {
         }catch(Exception ignored){}
     }
     private JSONArray entriesJson(List<BrowserStore.Entry> list)throws Exception{JSONArray a=new JSONArray();for(BrowserStore.Entry e:list){JSONObject o=new JSONObject();o.put("title",e.title());o.put("url",e.url());a.put(o);}return a;}
-    private void handleHomeAction(String action,String value){switch(action){case"open"->loadInput(value);case"search"->loadInput(value);case"voice"->startVoice();case"newtab"->createTab(false,HOME_URL);case"files"->startActivity(new Intent(this,LocalMediaActivity.class));case"iptv"->startActivity(new Intent(this,IptvActivity.class));case"settings"->startActivity(new Intent(this,SettingsActivity.class));}}
+    private void handleHomeAction(String action,String value){switch(action){case"open"->loadInput(value);case"search"->loadInput(value);case"keyboard"->AddressKeyboard.show(this,value,this::loadInput);case"voice"->startVoice();case"newtab"->createTab(false,HOME_URL);case"files"->startActivity(new Intent(this,LocalMediaActivity.class));case"iptv"->startActivity(new Intent(this,IptvActivity.class));case"settings"->startActivity(new Intent(this,SettingsActivity.class));}}
 
     private void injectVideoDetector(WebView web){String js="javascript:(function(){try{function s(u){if(u&&typeof u==='string'&&!u.startsWith('blob:'))RahaVideo.onVideoFound(u);}document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src));if(window.jwplayer){try{for(var i=0;i<8;i++){var j=window.jwplayer(i);if(j&&j.getPlaylistItem){var p=j.getPlaylistItem();if(p){s(p.file);(p.sources||[]).forEach(x=>s(x.file));}}}}catch(e){}}new MutationObserver(()=>document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src))).observe(document.documentElement,{childList:true,subtree:true,attributes:true});}catch(e){}})();";web.evaluateJavascript(js,null);}
 
@@ -356,6 +356,36 @@ public class MainActivity extends AppCompatActivity {
             if(e.getKeyCode()==KeyEvent.KEYCODE_SEARCH){startVoice();return true;}
             View focused=getCurrentFocus();
             boolean webFocused=focused instanceof WebView && fullscreenView==null;
+            int key=e.getKeyCode();
+            if(focused==addressBar && fullscreenView==null && e.hasNoModifiers()){
+                if(key==KeyEvent.KEYCODE_DPAD_CENTER){
+                    if(e.getRepeatCount()==0) {
+                        String input=addressBar.getText().toString();
+                        AddressKeyboard.show(this,FRIENDLY_HOME.equals(input)?"":input,this::loadInput);
+                    }
+                    return true;
+                }
+                if(key==KeyEvent.KEYCODE_DPAD_LEFT || key==KeyEvent.KEYCODE_DPAD_RIGHT){
+                    boolean rtl=findViewById(R.id.toolbar).getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
+                    boolean towardStart=(key==KeyEvent.KEYCODE_DPAD_LEFT)!=rtl;
+                    findViewById(towardStart?R.id.reloadButton:R.id.voiceButton).requestFocus();
+                    return true;
+                }
+            }
+            if(webFocused && isHome(((WebView) focused).getUrl()) && e.hasNoModifiers()){
+                String command=switch(key){
+                    case KeyEvent.KEYCODE_DPAD_LEFT -> "left";
+                    case KeyEvent.KEYCODE_DPAD_RIGHT -> "right";
+                    case KeyEvent.KEYCODE_DPAD_UP -> "up";
+                    case KeyEvent.KEYCODE_DPAD_DOWN -> "down";
+                    case KeyEvent.KEYCODE_DPAD_CENTER -> "ok";
+                    default -> null;
+                };
+                if(command!=null){
+                    if(!"ok".equals(command)||e.getRepeatCount()==0) routeHomeRemote((WebView) focused,command);
+                    return true;
+                }
+            }
             if(webFocused){float step=cursor.speed();WebView w=currentWeb();switch(e.getKeyCode()){
                 case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,KeyEvent.KEYCODE_MEDIA_PLAY,KeyEvent.KEYCODE_MEDIA_PAUSE,KeyEvent.KEYCODE_MEDIA_STOP,KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,KeyEvent.KEYCODE_MEDIA_REWIND -> {if(w!=null){int k=e.getKeyCode();String action=k==KeyEvent.KEYCODE_MEDIA_PLAY?"v.play()":k==KeyEvent.KEYCODE_MEDIA_PAUSE||k==KeyEvent.KEYCODE_MEDIA_STOP?"v.pause()":k==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD?"v.currentTime+=10":k==KeyEvent.KEYCODE_MEDIA_REWIND?"v.currentTime=Math.max(0,v.currentTime-10)":"v.paused?v.play():v.pause()";w.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){"+action+";})",null);}return true;}
                 case KeyEvent.KEYCODE_PAGE_UP,KeyEvent.KEYCODE_CHANNEL_UP -> {if(w!=null)w.scrollBy(0,-360);return true;}
@@ -368,6 +398,15 @@ public class MainActivity extends AppCompatActivity {
             }}
         }
         return super.dispatchKeyEvent(e);
+    }
+    private void routeHomeRemote(WebView web,String command){
+        cursor.setVisibility(View.GONE);
+        web.evaluateJavascript("Boolean(window.RahaHomePage && window.RahaHomePage.remote("
+            +JSONObject.quote(command)+"))",handled->{
+            if("up".equals(command)&&"false".equals(handled)&&web==currentWeb()
+                &&web.hasFocus()&&fullscreenView==null&&isHome(web.getUrl()))
+                findViewById(R.id.homeButton).requestFocus();
+        });
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){ if((event.getSource()&InputDevice.SOURCE_MOUSE)==InputDevice.SOURCE_MOUSE) cursor.setVisibility(View.GONE); return super.dispatchGenericMotionEvent(event);}
     private void clickCursor(){WebView w=currentWeb();if(w==null)return;cursor.showClickFeedback();long now=android.os.SystemClock.uptimeMillis();int[] cp=new int[2],wp=new int[2];cursor.getLocationOnScreen(cp);w.getLocationOnScreen(wp);float x=cursor.getCursorX()+cp[0]-wp[0];float y=cursor.getCursorY()+cp[1]-wp[1];if(x<0||y<0||x>w.getWidth()||y>w.getHeight())return;MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,x,y,0);MotionEvent up=MotionEvent.obtain(now,now+55,MotionEvent.ACTION_UP,x,y,0);w.dispatchTouchEvent(down);w.dispatchTouchEvent(up);down.recycle();up.recycle();}

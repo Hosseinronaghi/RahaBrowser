@@ -27,7 +27,7 @@ permissions:
 jobs:
   build:
     name: Validate and build universal APK plus AAB
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout source
@@ -83,6 +83,15 @@ jobs:
             printf '%s\n' "$duplicate_resources"
             exit 1
           fi
+
+      - name: Verify home in Chromium
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/raha-home-test"
+          source "$RUNNER_TEMP/raha-home-test/bin/activate"
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+          python tests/test_home.py
 
       - name: Set up Java 17
         uses: actions/setup-java@v5

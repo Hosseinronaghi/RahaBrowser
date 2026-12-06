@@ -1,1 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?><resources><color name="navy_950">#EDF3F9</color><color name="navy_900">#F8FBFF</color><color name="navy_800">#DCE9F6</color><color name="blue_500">#2479D8</color><color name="focus">#095BB8</color><color name="toolbar_text">#17243A</color><color name="white">#FFFFFF</color><color name="light_bg">#EDF3F9</color><color name="light_surface">#FFFFFF</color><color name="dark_text">#17243A</color></resources>
+<?xml version="1.0" encoding="utf-8"?><resources><color name="navy_950">#EDF3F9</color><color name="navy_900">#F8FBFF</color><color name="navy_800">#DCE9F6</color><color name="blue_500">#2479D8</color><color name="focus">#095BB8</color><color name="toolbar_text">#17243A</color><color name="white">#FFFFFF</color><color name="light_bg">#EDF3F9</color><color name="light_surface">#FFFFFF</color><color name="dark_text">#17243A</color>
+    <color name="browser_backdrop">#F3F6FA</color>
+    <color name="browser_toolbar">#FFFFFF</color>
+    <color name="browser_address_surface">#E7EFF8</color>
+    <color name="browser_address_text">#17263A</color>
+    <color name="browser_address_hint">#4A6079</color>
+</resources>

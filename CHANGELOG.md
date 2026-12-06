@@ -1,3 +1,7 @@
+# 0.7.0 RC4
+
+Redesigned the bilingual TV home with flat light and dark palettes, compact shortcuts and favorites, and expandable recent visits. The remote moves between controls without editing the address; OK opens the on-screen keyboard. Application IDs and signer requirements stay on their existing tracks.
+
 # 0.7.0 RC3
 
 Flat two-color launcher icon and TV branding. Dedicated RC1 upgrade signing track, with application ID and certificate checks. Separate QA and official signing tracks.
