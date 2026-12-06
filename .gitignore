@@ -6,3 +6,6 @@ local.properties
 *.jks
 *.keystore
 release-files/
+
+node_modules/
+__pycache__/

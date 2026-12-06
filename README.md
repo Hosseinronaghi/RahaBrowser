@@ -1,4 +1,4 @@
-# Raha TV Browser 0.7.0 RC3
+# Raha TV Browser 0.7.0 RC4
 
 Android TV browser using system WebView and Media3. Small universal APK, Persian/English UI, real isolated private profiles when supported, native streaming/local playback and IPTV lists.
 
