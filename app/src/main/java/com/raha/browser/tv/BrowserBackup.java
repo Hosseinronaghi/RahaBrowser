@@ -18,7 +18,7 @@ final class BrowserBackup {
         Map.entry("restore_tabs",true),Map.entry("pointer_speed",28f),Map.entry("preferred_height",0),
         Map.entry("subtitle_size",.0533f),Map.entry("subtitle_bottom",.08f),Map.entry("subtitle_opacity",70),
         Map.entry("subtitle_style",0),Map.entry("player_aspect",0),Map.entry("player_hide",3000),
-        Map.entry("player_resume",true),Map.entry("player_fullscreen",false));
+        Map.entry("player_resume",true),Map.entry("player_fullscreen",true));
     private final Context context;
     private final SharedPreferences browser, settings, iptv;
     BrowserBackup(Context context){
@@ -87,7 +87,8 @@ final class BrowserBackup {
         return switch(key){
             case "player_hide" -> java.util.Set.of(0,3000,5000,10000).contains(n.intValue());
             case "preferred_height" -> java.util.Set.of(0,720,1080,2160).contains(n.intValue());
-            case "player_aspect","subtitle_style" -> d>=0&&d<=2;
+            case "player_aspect" -> d>=0&&d<=5;
+            case "subtitle_style" -> d>=0&&d<=2;
             case "subtitle_opacity" -> d>=0&&d<=100;
             case "pointer_speed" -> d>=8&&d<=60;
             default -> d>=.03&&d<=.2;

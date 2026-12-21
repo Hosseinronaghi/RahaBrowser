@@ -17,6 +17,32 @@ final class PlayerChrome {
     private final View toolbar, normalOnly;
     private final WindowInsetsControllerCompat bars;
     private boolean fullscreen, suspended, shown;
+    private int consumed = KeyEvent.KEYCODE_UNKNOWN;
+    private final Runnable focusPlay = () -> focusPrimary();
+    private void focusPrimary(){
+        if(suspended || (fullscreen && !shown))return;
+        View play=player.findViewById(androidx.media3.ui.R.id.exo_play_pause);
+        if(play!=null && play.isShown() && play.isEnabled())play.requestFocus();
+    }
+    boolean dismissControls(){
+        if(!fullscreen || !shown)return false;
+        hideControls();
+        return true;
+    }
+    void start(){
+        player.setControllerHideOnTouch(false);
+        player.setShowPreviousButton(false);
+        player.setShowNextButton(false);
+        if(normalOnly==null)setFullscreen(false);
+    }
+    void updateQueue(){
+        var p=player.getPlayer();
+        if(p==null)return;
+        player.setShowPreviousButton(p.hasPreviousMediaItem());
+        player.setShowNextButton(p.hasNextMediaItem());
+        player.setShowRewindButton(p.isCurrentMediaItemSeekable());
+        player.setShowFastForwardButton(p.isCurrentMediaItemSeekable());
+    }
     private long timeout;
     private final Runnable hide = this::hideControls;
 
@@ -26,9 +52,10 @@ final class PlayerChrome {
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
     }
     boolean isFullscreen(){return fullscreen;}
-    void setTimeout(long value){timeout=value;if(shown&&fullscreen)reveal();}
+    void setTimeout(long value){timeout=value;if(!fullscreen)player.setControllerShowTimeoutMs((int)value);else if(shown)reveal();}
     void setFullscreen(boolean value){
         fullscreen=value;
+        shown=false;
         if(normalOnly!=null)normalOnly.setVisibility(value?View.GONE:View.VISIBLE);
         if(value){
             bars.hide(WindowInsetsCompat.Type.systemBars());
@@ -40,8 +67,9 @@ final class PlayerChrome {
             toolbar.setVisibility(View.VISIBLE);
             player.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
             player.setUseController(true);
-            player.setControllerShowTimeoutMs(5000);
+            player.setControllerShowTimeoutMs((int)timeout);
             player.showController();
+            player.post(focusPlay);
         }
     }
     void suspend(boolean value){
@@ -51,6 +79,7 @@ final class PlayerChrome {
     }
     void reveal(){
         if(!fullscreen||suspended)return;
+        boolean opening=!shown;
         shown=true;
         player.setPointerIcon(null);
         toolbar.setVisibility(View.VISIBLE);
@@ -58,6 +87,7 @@ final class PlayerChrome {
         player.setControllerShowTimeoutMs(0);
         player.showController();
         player.removeCallbacks(hide);
+        if(opening)player.post(focusPlay);
         if(timeout>0)player.postDelayed(hide,timeout);
     }
     private void hideControls(){
@@ -72,15 +102,61 @@ final class PlayerChrome {
         player.requestFocus();
     }
     boolean key(KeyEvent event){
-        if(!fullscreen||suspended||event.getAction()!=KeyEvent.ACTION_DOWN)return false;
         int key=event.getKeyCode();
+        if(key==consumed && consumed!=KeyEvent.KEYCODE_UNKNOWN){
+            if(event.getAction()==KeyEvent.ACTION_UP)consumed=KeyEvent.KEYCODE_UNKNOWN;
+            if(event.getAction()==KeyEvent.ACTION_UP||event.getRepeatCount()>0)return true;
+            consumed=KeyEvent.KEYCODE_UNKNOWN;
+        }
+        if(suspended||event.getAction()!=KeyEvent.ACTION_DOWN)return false;
+        if(!fullscreen && normalOnly!=null && !player.hasFocus())return false;
+        var p=player.getPlayer();
+        if(p==null)return false;
         boolean ok=key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER;
-        if(!shown){if(ok){reveal();toolbar.requestFocus(android.view.View.FOCUS_DOWN);return true;}return false;}
-        if(ok||key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN||key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT)reveal();
+        boolean left=key==KeyEvent.KEYCODE_DPAD_LEFT, right=key==KeyEvent.KEYCODE_DPAD_RIGHT;
+        boolean hidden=fullscreen?!shown:!player.isControllerFullyVisible();
+        if(hidden && (left||right)){
+            if(p.isCurrentMediaItemSeekable()){
+                if(left)p.seekBack();else p.seekForward();
+            }
+            return true;
+        }
+        if(hidden && (ok||key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN)){
+            if(fullscreen)reveal();else {player.showController();player.post(focusPlay);}
+            consumed=key;
+            return true;
+        }
+        if(fullscreen && shown && (ok||left||right||key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN)){
+            player.removeCallbacks(hide);
+            if(timeout>0)player.postDelayed(hide,timeout);
+        }
+        if(key==KeyEvent.KEYCODE_MEDIA_STOP){p.pause();activity.finish();return true;}
+        if(key==KeyEvent.KEYCODE_MEDIA_NEXT||key==KeyEvent.KEYCODE_MEDIA_PREVIOUS){
+            if(event.getRepeatCount()==0){
+                if(key==KeyEvent.KEYCODE_MEDIA_NEXT && p.hasNextMediaItem())p.seekToNextMediaItem();
+                if(key==KeyEvent.KEYCODE_MEDIA_PREVIOUS && p.hasPreviousMediaItem())p.seekToPreviousMediaItem();
+            }
+            return true;
+        }
+        if(fullscreen && !shown){
+            switch(key){
+                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if(event.getRepeatCount()==0){
+                        if(key==KeyEvent.KEYCODE_MEDIA_PAUSE || (key==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && p.getPlayWhenReady()))p.pause();
+                        else {if(p.getPlaybackState()==androidx.media3.common.Player.STATE_ENDED)p.seekToDefaultPosition();p.play();}
+                    }
+                    return true;
+                }
+                case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    if(p.isCurrentMediaItemSeekable()){if(key==KeyEvent.KEYCODE_MEDIA_REWIND)p.seekBack();else p.seekForward();}
+                    return true;
+                }
+            }
+        }
         return false;
     }
     void motion(MotionEvent e){
         if(e.getActionMasked()==MotionEvent.ACTION_HOVER_MOVE||e.getActionMasked()==MotionEvent.ACTION_DOWN)reveal();
     }
-    void close(){player.removeCallbacks(hide);}
+    void close(){player.removeCallbacks(focusPlay);player.removeCallbacks(hide);}
 }

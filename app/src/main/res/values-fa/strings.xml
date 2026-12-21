@@ -121,4 +121,5 @@
 <string name="backup_notice">این فایل ممکن است حاوی لینک‌های خصوصی IPTV باشد؛ آن را محرمانه نگه دارید. فهرست محلی پس از انتقال باید دوباره انتخاب شود.</string>
 <string name="backup_done">انجام شد</string>
 <string name="backup_failed">باز کردن یا پردازش نسخهٔ پشتیبان ممکن نشد.</string>
+<string name="retry_play">تلاش دوباره</string>
 </resources>

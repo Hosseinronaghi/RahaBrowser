@@ -15,7 +15,7 @@
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:layoutDirection="ltr">
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="2" android:orientation="vertical">
-            <androidx.media3.ui.PlayerView
+            <com.raha.browser.tv.RatioPlayerView
                 android:id="@+id/iptvPlayer"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -24,7 +24,7 @@
                 app:resize_mode="fit"
                 app:show_buffering="always"
                 app:show_subtitle_button="true"
-                app:use_controller="true"/>
+                app:animation_enabled="false" app:use_controller="true"/>
             <TextView android:id="@+id/iptvNowPlaying" android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center_vertical" android:paddingHorizontal="10dp" android:textColor="@color/toolbar_text"/>
         </LinearLayout>
 

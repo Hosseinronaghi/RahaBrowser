@@ -199,8 +199,12 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if(req.isForMainFrame()&&req.hasGesture()&&isPlayableUrl(u)){detectedMediaUrl=u;openPlayer(u,view.getUrl());return true;}
                 return !safeNavigation(u);}
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
+                BrowserTab tab=findTab(view);
+                if(tab!=null){tab.mediaUrl=null;if(tab==currentTab())detectedMediaUrl=null;}
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest req){WebResourceResponse local=assets.shouldInterceptRequest(req.getUrl());if(local!=null)return local;
-                String u=req.getUrl().toString();if(isPlayableUrl(u))runOnUiThread(()->{BrowserTab t=findTab(view);if(t!=null){t.mediaUrl=u;if(t==currentTab())detectedMediaUrl=u;}});return null;}
+                String u=req.getUrl().toString();if(isPlayableUrl(u)&&!req.getUrl().getPath().toLowerCase(Locale.ROOT).matches(".*[.](ts|m2ts|aac)$"))runOnUiThread(()->{BrowserTab t=findTab(view);if(t!=null){t.mediaUrl=u;if(t==currentTab())detectedMediaUrl=u;}});return null;}
             @Override public void onPageFinished(WebView view,String url){BrowserTab t=findTab(view);if(t==null)return;t.url=url;t.title=isHome(url)?getString(R.string.home_title):(view.getTitle()==null||view.getTitle().isBlank()?shortUrl(url):view.getTitle());if(t==currentTab()){adjustWebBounds(view,url);addressBar.setText(isHome(url)?FRIENDLY_HOME:url);updateFavoriteIcon();}if(!t.privateMode&&!isHome(url))store.addHistory(t.title,url);persistTabs();if(isHome(url))injectHome(view);else { injectViewportMode(view); injectVideoDetector(view); }}
         });
         web.setOnGenericMotionListener((v,event)->{if((event.getSource()&InputDevice.SOURCE_MOUSE)==InputDevice.SOURCE_MOUSE)cursor.setVisibility(View.GONE);return false;});
@@ -224,13 +228,13 @@ public class MainActivity extends AppCompatActivity {
 
     private void showTabsDialog(){
         LinearLayout rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(R.string.tabs).setView(rows)
+        AlertDialog dialog=new TvDialog(this).setTitle(R.string.tabs).setView(rows)
             .setPositiveButton(R.string.new_tab,(d,w)->createTab(false,HOME_URL)).setNegativeButton(android.R.string.cancel,null).create();
         for(int i=0;i<tabs.size();i++){
             final int index=i;BrowserTab t=tabs.get(i);LinearLayout row=new LinearLayout(this);
             Button select=new Button(this);select.setAllCaps(false);select.setText((i==currentTabIndex?"● ":"")+(t.privateMode?getString(R.string.private_prefix)+" ":"")+t.title);
-            row.addView(select,new LinearLayout.LayoutParams(0,56,1));
-            ImageButton close=new ImageButton(this);close.setImageResource(R.drawable.ic_close);close.setContentDescription(getString(R.string.close_current_tab));row.addView(close,new LinearLayout.LayoutParams(56,56));
+            int size=Math.round(48*getResources().getDisplayMetrics().density);select.setSingleLine(true);select.setEllipsize(android.text.TextUtils.TruncateAt.END);row.addView(select,new LinearLayout.LayoutParams(0,size,1));
+            ImageButton close=new ImageButton(this);close.setImageResource(R.drawable.ic_close);close.setContentDescription(getString(R.string.close_current_tab));row.addView(close,new LinearLayout.LayoutParams(size,size));
             select.setOnClickListener(v->{switchToTab(index);dialog.dismiss();});close.setOnClickListener(v->{closeTab(index);dialog.dismiss();});rows.addView(row);
         }FontManager.apply(this,rows);dialog.show();
     }
@@ -249,8 +253,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean isHome(String u){return u!=null&&(u.equals(HOME_URL)||u.startsWith(HOME_URL+"#")||u.equals(FRIENDLY_HOME));}
 
     private void loadInput(String input){String v=input==null?"":input.trim();if(v.isEmpty()||v.equals(FRIENDLY_HOME)){showHome();return;}String u;if(v.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*"))u=v;else if(v.contains(".")&&!v.contains(" "))u="https://"+v;else u="https://www.google.com/search?q="+Uri.encode(v);WebView w=currentWeb();if(w!=null&&safeNavigation(u))w.loadUrl(u);}
-    private void toggleFavorite(){BrowserTab t=currentTab();if(t==null||isHome(t.url))return;if(t.privateMode){new AlertDialog.Builder(this).setMessage(R.string.private_favorite_confirm).setPositiveButton(android.R.string.ok,(d,w)->{store.toggleFavorite(t.title,t.url);updateFavoriteIcon();}).setNegativeButton(android.R.string.cancel,null).show();return;}store.toggleFavorite(t.title,t.url);updateFavoriteIcon();}
-    private void updateFavoriteIcon(){ImageButton b=findViewById(R.id.favoriteButton);BrowserTab t=currentTab();b.setImageResource(t!=null&&store.isFavorite(t.url)?R.drawable.ic_star:R.drawable.ic_star);b.setAlpha(t!=null&&store.isFavorite(t.url)?1f:.72f);}
+    private void toggleFavorite(){BrowserTab t=currentTab();if(t==null||isHome(t.url))return;if(t.privateMode){new TvDialog(this).setMessage(R.string.private_favorite_confirm).setPositiveButton(android.R.string.ok,(d,w)->{store.toggleFavorite(t.title,t.url);updateFavoriteIcon();}).setNegativeButton(android.R.string.cancel,null).show();return;}store.toggleFavorite(t.title,t.url);updateFavoriteIcon();}
+    private void updateFavoriteIcon(){ImageButton b=findViewById(R.id.favoriteButton);BrowserTab t=currentTab();b.setImageResource(t!=null&&store.isFavorite(t.url)?R.drawable.ic_star:R.drawable.ic_star_empty);b.setAlpha(t!=null&&store.isFavorite(t.url)?1f:.72f);}
     private void setDesktop(boolean desktop){
         settings.put("desktop",desktop);
         for(BrowserTab t:tabs){
@@ -307,7 +311,7 @@ public class MainActivity extends AppCompatActivity {
         boolean target=!old.privateMode;
         if(!target)url=HOME_URL;
         if(target&&!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)){
-            new AlertDialog.Builder(this).setMessage(R.string.private_unavailable).setPositiveButton(android.R.string.ok,null).show();return;
+            new TvDialog(this).setMessage(R.string.private_unavailable).setPositiveButton(android.R.string.ok,null).show();return;
         }
         int index=currentTabIndex;
         WebView replacement=new WebView(this);
@@ -337,7 +341,7 @@ public class MainActivity extends AppCompatActivity {
     private void startVoice(){try{Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);String l=settings.voiceLanguage();if("auto".equals(l))l=currentLanguageIsPersian()?"fa-IR":"en-US";i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,l);i.putExtra(RecognizerIntent.EXTRA_PROMPT,getString(R.string.voice_prompt));voiceLauncher.launch(i);}catch(ActivityNotFoundException e){Toast.makeText(this,R.string.voice_unavailable,Toast.LENGTH_LONG).show();}}
     private void handleVoice(String phrase){if(!settings.voiceCommands()){loadInput(phrase);return;}VoiceCommandHandler.Result r=VoiceCommandHandler.parse(phrase);switch(r.action()){case SEARCH->loadInput(r.query());case HOME->showHome();case BACK->goBack();case FORWARD->{WebView w=currentWeb();if(w!=null&&w.canGoForward())w.goForward();}case RELOAD->{WebView w=currentWeb();if(w!=null)w.reload();}case NEW_TAB->createTab(false,HOME_URL);case CLOSE_TAB->closeCurrentTab();case PRIVATE->togglePrivateMode();case SETTINGS->startActivity(new Intent(this,SettingsActivity.class));case LIGHT->{settings.put("theme","light");recreate();}case DARK->{settings.put("theme","dark");recreate();}case DESKTOP->setDesktop(true);case MOBILE->setDesktop(false);case YOUTUBE->loadInput("https://www.youtube.com");case GOOGLE->loadInput("https://www.google.com");case SOUNDCLOUD->loadInput("https://soundcloud.com");case CHATGPT->loadInput("https://chatgpt.com");case IPTV->startActivity(new Intent(this,IptvActivity.class));case FILES->startActivity(new Intent(this,LocalMediaActivity.class));case PLAY,PAUSE->{WebView w=currentWeb();if(w!=null)w.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v."+(r.action()==VoiceCommandHandler.Action.PLAY?"play()":"pause()")+";})",null);}case FULLSCREEN->{WebView w=currentWeb();if(w!=null)w.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&v.requestFullscreen)v.requestFullscreen();})()",null);}default->Toast.makeText(this,R.string.command_not_available,Toast.LENGTH_SHORT).show();}}
 
-    private void goBack(){if(fullscreenView!=null){hideFullscreen();return;}WebView w=currentWeb();if(w!=null&&w.canGoBack())w.goBack();else if(tabs.size()>1)closeCurrentTab();else new AlertDialog.Builder(this).setMessage(R.string.exit_confirm).setPositiveButton(R.string.exit,(d,x)->finish()).setNegativeButton(android.R.string.cancel,null).show();}
+    private void goBack(){if(fullscreenView!=null){hideFullscreen();return;}WebView w=currentWeb();if(w!=null&&w.canGoBack())w.goBack();else if(tabs.size()>1)closeCurrentTab();else new TvDialog(this).setMessage(R.string.exit_confirm).setPositiveButton(R.string.exit,(d,x)->finish()).setNegativeButton(android.R.string.cancel,null).show();}
 
     @Override protected void onResume(){super.onResume();if(settings==null||cursor==null)return;
         String signature=settings.language()+settings.direction()+settings.theme();
