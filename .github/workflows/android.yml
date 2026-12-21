@@ -100,6 +100,17 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Verify episode order and subtitle timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=app/src/main/java/com/raha/browser/tv
+          classes="$RUNNER_TEMP/player-tests"
+          mkdir -p "$classes"
+          javac -encoding UTF-8 -d "$classes" "$src/EpisodeOrder.java" "$src/SubtitleTiming.java" tests/{EpisodeOrder,SubtitleTiming}Test.java
+          java -cp "$classes" com.raha.browser.tv.EpisodeOrderTest
+          java -cp "$classes" com.raha.browser.tv.SubtitleTimingTest
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
         with:

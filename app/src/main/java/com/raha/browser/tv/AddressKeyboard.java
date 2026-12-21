@@ -32,6 +32,6 @@ final class AddressKeyboard {
             else input.setText("");
         });}
         render.run();FontManager.apply(context,root);
-        AlertDialog dialog=new AlertDialog.Builder(context).setTitle(R.string.keyboard).setView(root).setPositiveButton(R.string.keyboard_go,(d,w)->submit.accept(input.getText().toString())).setNegativeButton(android.R.string.cancel,null).create();dialog.show();
+        AlertDialog dialog=new TvDialog(context).setTitle(R.string.keyboard).setView(root).setPositiveButton(R.string.keyboard_go,(d,w)->submit.accept(input.getText().toString())).setNegativeButton(android.R.string.cancel,null).create();dialog.show();
     }
 }

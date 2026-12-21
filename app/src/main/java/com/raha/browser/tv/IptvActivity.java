@@ -70,7 +70,7 @@ public class IptvActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){@Override public void handleOnBackPressed(){if(fullScreen)setFullscreen(false);else finish();}});
+        getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){@Override public void handleOnBackPressed(){if(chrome!=null&&chrome.dismissControls())return;if(fullScreen)setFullscreen(false);else finish();}});
         setContentView(R.layout.activity_iptv);
         FontManager.apply(this, findViewById(android.R.id.content));
 
@@ -79,16 +79,23 @@ public class IptvActivity extends AppCompatActivity {
         ListView channelList = findViewById(R.id.channelList);
         ListView playlistList = findViewById(R.id.playlistList);
         EditText search = findViewById(R.id.channelSearch);
-        PlayerView playerView = findViewById(R.id.iptvPlayer);
+        RatioPlayerView playerView = findViewById(R.id.iptvPlayer);
 
-        channelAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>());
-        sourceAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, savedSources);
+        channelAdapter = new ArrayAdapter<String>(this, R.layout.tv_list_row, new ArrayList<>()){
+            @Override public android.view.View getView(int index,android.view.View recycled,android.view.ViewGroup parent){
+                TextView row=(TextView)super.getView(index,recycled,parent);
+                row.setTypeface(FontManager.vazirmatn(getContext()));
+                if(visibleChannels.get(index)==active)row.setText("▶  "+getItem(index));
+                return row;
+            }
+        };
+        sourceAdapter = new ArrayAdapter<>(this, R.layout.tv_list_row, savedSources);
         channelList.setAdapter(channelAdapter);
         playlistList.setAdapter(sourceAdapter);
         loadSavedSources();
 
         player = new ExoPlayer.Builder(this,new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
-            .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(8000,25000,1000,2200).setTargetBufferBytes(32*1024*1024).setPrioritizeTimeOverSizeThresholds(false).build()).build();
+            .setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(8000,25000,1000,2200).setTargetBufferBytes(32*1024*1024).setPrioritizeTimeOverSizeThresholds(false).build()).build();
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setMaxVideoSize(Integer.MAX_VALUE,new AppSettings(this).preferredHeight()>0?new AppSettings(this).preferredHeight():Integer.MAX_VALUE).build());
         player.addListener(new androidx.media3.common.Player.Listener(){@Override public void onPlayerError(androidx.media3.common.PlaybackException e){Toast.makeText(IptvActivity.this,getString(R.string.playback_failed,e.getErrorCodeName()),Toast.LENGTH_LONG).show();}});
         player.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
@@ -98,6 +105,18 @@ public class IptvActivity extends AppCompatActivity {
         playerView.setKeepScreenOn(true);
         if(playerView.getSubtitleView()!=null)playerView.getSubtitleView().setStyle(new androidx.media3.ui.CaptionStyleCompat(android.graphics.Color.WHITE,0xA0000000,0,androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,android.graphics.Color.BLACK,FontManager.vazirmatn(this)));
         playerView.setPlayer(player);
+        AppSettings settings=new AppSettings(this);
+        playerView.aspect(settings.number("player_aspect",0));
+        int style=settings.number("subtitle_style",0);
+        playerView.styleCaption(style==1?0xffffff00:0xffffffff,style==2?0:Math.round(settings.number("subtitle_opacity",70)*2.55f)<<24,
+                settings.decimal("subtitle_size",.0533f),settings.decimal("subtitle_bottom",.08f));
+        player.addListener(new androidx.media3.common.Player.Listener(){
+            @Override public void onCues(androidx.media3.common.text.CueGroup group){playerView.render(group.cues);}
+        });
+        chrome.start();
+        player.addListener(new androidx.media3.common.Player.Listener(){
+            @Override public void onTimelineChanged(androidx.media3.common.Timeline timeline,int reason){chrome.updateQueue();}
+        });
 
         findViewById(R.id.iptvLoadUrl).setOnClickListener(v -> loadUrl(source.getText().toString(), true));
         findViewById(R.id.iptvLoadFile).setOnClickListener(v -> launchFilePicker());
@@ -147,9 +166,10 @@ public class IptvActivity extends AppCompatActivity {
         runOnUiThread(()->{
             if(isDestroyed()||generation!=loadGeneration)return;
             allChannels=result.channels();
+            manifest=result.hls()&&!allChannels.isEmpty()?allChannels.get(0):null;
             filterChannels(query);
             if(allChannels.isEmpty())Toast.makeText(this,R.string.no_channels,Toast.LENGTH_SHORT).show();
-            else if(result.hls())play(allChannels.get(0));
+            else if(result.hls() && getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))play(allChannels.get(0),true);
         });
     }
     private void loadError(Exception error,int generation){
@@ -202,7 +222,7 @@ public class IptvActivity extends AppCompatActivity {
             else if(line.startsWith("#EXTVLCOPT:http-referrer=")||line.startsWith("#EXTVLCOPT:http-referer=")) pendingHeaders.put("Referer",line.substring(line.indexOf('=')+1).trim());
             else if(!line.isEmpty()&&!line.startsWith("#")) {
                 ParsedUrl parsed=parsePipeHeaders(line);
-                String resolved;try{resolved=java.net.URI.create(base).resolve(parsed.url()).toString();}catch(Exception e){continue;}
+                String resolved;try{resolved=java.net.URI.create(base).resolve(parsed.url()).toString();}catch(Exception e){pendingHeaders.clear();pendingName=null;pendingGroup="";continue;}
                 if(!resolved.startsWith("https://")&&!resolved.startsWith("http://")){pendingHeaders.clear();pendingName=null;pendingGroup="";continue;}
                 Map<String,String> headers=new HashMap<>(pendingHeaders); headers.putAll(parsed.headers());
                 channels.add(new Channel(pendingName==null?parsed.url():pendingName,resolved,pendingGroup,headers));
@@ -230,7 +250,7 @@ public class IptvActivity extends AppCompatActivity {
                 }
             }
             main.post(()->{
-                if(isDestroyed()||version!=searchVersion)return;
+                if(isFinishing()||isDestroyed()||version!=searchVersion)return;
                 visibleChannels.clear();visibleChannels.addAll(matches);
                 channelAdapter.setNotifyOnChange(false);channelAdapter.clear();channelAdapter.addAll(names);channelAdapter.notifyDataSetChanged();
             });
@@ -238,16 +258,20 @@ public class IptvActivity extends AppCompatActivity {
         main.postDelayed(pendingSearch,180);
     }
 
-    private void play(Channel channel) {
+    private void play(Channel channel){play(channel,channel==manifest);}
+    private Channel manifest,active;
+    private void play(Channel channel,boolean hls) {
         Map<String,String> headers=new HashMap<>(channel.headers());
         String userAgent=headers.remove("User-Agent"); if(userAgent==null||userAgent.isBlank())userAgent=PlayerActivity.DEFAULT_USER_AGENT;
         DefaultDataSource.Factory dataSource=StreamingDataSource.create(this,channel.url(),userAgent,headers);
         DefaultMediaSourceFactory mediaSourceFactory=new DefaultMediaSourceFactory(dataSource);
         MediaItem.Builder item=new MediaItem.Builder().setUri(channel.url());
-        String mime=mimeFor(channel.url()); if(!mime.isBlank())item.setMimeType(mime);
+        String mime=hls?MimeTypes.APPLICATION_M3U8:mimeFor(channel.url()); if(!mime.isBlank())item.setMimeType(mime);
         player.setMediaSource(mediaSourceFactory.createMediaSource(item.build()));
         player.prepare(); player.play();
+        active=channel;
         nowPlaying.setText(channel.name());
+        channelAdapter.notifyDataSetChanged();
     }
 
     private record ParsedUrl(String url, Map<String,String> headers) {}
@@ -277,7 +301,20 @@ public class IptvActivity extends AppCompatActivity {
         findViewById(R.id.iptvLoadFile).setVisibility(enabled?android.view.View.GONE:android.view.View.VISIBLE);
         chrome.setFullscreen(enabled);
     }
-    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){return chrome!=null&&chrome.key(e)||super.dispatchKeyEvent(e);}
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
+        int key=e.getKeyCode();
+        if(key==android.view.KeyEvent.KEYCODE_CHANNEL_UP||key==android.view.KeyEvent.KEYCODE_CHANNEL_DOWN||
+            key==android.view.KeyEvent.KEYCODE_MEDIA_NEXT||key==android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS){
+            if(e.getAction()==android.view.KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&!visibleChannels.isEmpty()){
+                boolean forward=key==android.view.KeyEvent.KEYCODE_CHANNEL_UP||key==android.view.KeyEvent.KEYCODE_MEDIA_NEXT;
+                int current=visibleChannels.indexOf(active);
+                int next=current<0?0:Math.floorMod(current+(forward?1:-1),visibleChannels.size());
+                play(visibleChannels.get(next));
+                ((ListView)findViewById(R.id.channelList)).setSelection(next);
+            }
+            return true;
+        }
+        return chrome!=null&&chrome.key(e)||super.dispatchKeyEvent(e);}
     @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e){if(chrome!=null)chrome.motion(e);return super.dispatchGenericMotionEvent(e);}
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){if(chrome!=null)chrome.motion(e);return super.dispatchTouchEvent(e);}
     @Override public void onWindowFocusChanged(boolean has){super.onWindowFocusChanged(has);if(chrome!=null)chrome.suspend(!has);}

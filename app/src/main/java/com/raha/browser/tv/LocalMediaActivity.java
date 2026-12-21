@@ -58,7 +58,7 @@ public class LocalMediaActivity extends AppCompatActivity {
 
         status = findViewById(R.id.localMediaStatus);
         ListView list = findViewById(R.id.mediaList);
-        adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>());
+        adapter = new ArrayAdapter<>(this, R.layout.tv_list_row, new ArrayList<>());
         list.setAdapter(adapter);
 
         findViewById(R.id.localMediaClose).setOnClickListener(v -> finish());
@@ -156,22 +156,31 @@ public class LocalMediaActivity extends AppCompatActivity {
     }
 
     private void browse(File directory) {
-        scanGeneration++;
+        int generation=++scanGeneration;
         currentDocument=null;
-        currentDirectory = directory;
+        currentDirectory=directory;
         entries.clear();
-        File[] children;
-        try { children = directory.listFiles(); } catch (Exception e) { children = null; }
-        if (children != null) {
-            for (File file : children) {
-                if (!file.canRead() || file.isHidden()) continue;
-                if (file.isDirectory()) entries.add(new MediaEntry("▣ " + file.getName(), null, file, true, null));
-                else if (supported(file.getName(), null)) entries.add(new MediaEntry(file.getName(), Uri.fromFile(file), file, false, guessMime(file.getName())));
-            }
-        }
-        entries.sort(Comparator.comparing((MediaEntry e) -> !e.directory()).thenComparing(e -> e.name().toLowerCase(Locale.ROOT)));
         refreshList();
         status.setText(directory.getAbsolutePath());
+        scanner.execute(()->{
+            List<MediaEntry> found=new ArrayList<>();
+            try{
+                File[] files=directory.listFiles();
+                if(files!=null)for(File file:files){
+                    if(Thread.currentThread().isInterrupted())return;
+                    if(!file.canRead()||file.isHidden())continue;
+                    if(file.isDirectory())found.add(new MediaEntry("▣ "+file.getName(),null,file,true,null));
+                    else if(supported(file.getName(),null))found.add(new MediaEntry(file.getName(),Uri.fromFile(file),file,false,guessMime(file.getName())));
+                }
+            }catch(SecurityException ignored){}
+            found.sort(Comparator.comparing((MediaEntry e)->!e.directory()).thenComparing(MediaEntry::name,EpisodeOrder::compare));
+            runOnUiThread(()->{
+                if(isDestroyed()||generation!=scanGeneration)return;
+                entries.addAll(found);
+                refreshList();
+                if(entries.isEmpty())status.setText(R.string.no_media);
+            });
+        });
     }
 
     private void onFolderSelected(Uri uri) {
@@ -190,11 +199,14 @@ public class LocalMediaActivity extends AppCompatActivity {
             List<MediaEntry> found=new ArrayList<>();java.util.Map<String,DocumentFile> nodes=new java.util.HashMap<>();
             try{for(DocumentFile child:folder.listFiles()){
                 if(Thread.currentThread().isInterrupted())return;
-                if(child.isDirectory()||supported(child.getName(),child.getType())){
-                    found.add(new MediaEntry((child.isDirectory()?"▣ ":"")+(child.getName()==null?getString(R.string.unnamed_file):child.getName()),child.getUri(),null,child.isDirectory(),child.getType()));nodes.put(child.getUri().toString(),child);
+                boolean directory=child.isDirectory();
+                String name=child.getName(),mime=child.getType();
+                if(directory||supported(name,mime)){
+                    if(!directory&&name!=null&&(mime==null||mime.equals("application/octet-stream")))mime=guessMime(name);
+                    found.add(new MediaEntry((directory?"▣ ":"")+(name==null?getString(R.string.unnamed_file):name),child.getUri(),null,directory,mime));nodes.put(child.getUri().toString(),child);
                 }
             }}catch(SecurityException ignored){}
-            found.sort(Comparator.comparing((MediaEntry e)->!e.directory()).thenComparing(e->e.name().toLowerCase(Locale.ROOT)));
+            found.sort(Comparator.comparing((MediaEntry e)->!e.directory()).thenComparing(MediaEntry::name,EpisodeOrder::compare));
             runOnUiThread(()->{if(isDestroyed()||generation!=scanGeneration)return;entries.clear();entries.addAll(found);documentNodes.clear();documentNodes.putAll(nodes);refreshList();if(entries.isEmpty())status.setText(R.string.no_media);});
         });
     }
@@ -218,10 +230,33 @@ public class LocalMediaActivity extends AppCompatActivity {
     private void open(MediaEntry entry) {
         if(entry.directory()&&entry.uri()!=null){DocumentFile child=documentNodes.get(entry.uri().toString());if(child!=null){documentParents.push(currentDocument);browseDocument(child);}return;}
         if (entry.directory() && entry.file() != null) { browse(entry.file()); return; }
-        openUri(entry.uri(), entry.mime());
+        if(entry.mime()!=null && entry.mime().startsWith("image/")){openUri(entry.uri(),entry.mime());return;}
+        java.util.ArrayList<String> urls=new java.util.ArrayList<>(), titles=new java.util.ArrayList<>();
+        int index=-1;
+        int start=Math.max(0,entries.indexOf(entry)-24);
+        for(int i=start;i<entries.size()&&urls.size()<60;i++){
+            MediaEntry item=entries.get(i);
+            if(item.directory()||item.uri()==null)continue;
+            String type=item.mime()==null?guessMime(item.name()):item.mime();
+            if(type==null || type.startsWith("image/") || item.uri().toString().length()>2048)continue;
+            if(entry.mime()!=null && type.startsWith("audio/")!=entry.mime().startsWith("audio/"))continue;
+            if(item==entry)index=urls.size();
+            urls.add(item.uri().toString());
+            titles.add(item.name().substring(0,Math.min(160,item.name().length())));
+        }
+        if(index<0){openUri(entry.uri(),entry.mime());return;}
+        startActivity(new Intent(this,PlayerActivity.class)
+            .putExtra(PlayerActivity.EXTRA_URL,entry.uri().toString())
+            .putExtra(PlayerActivity.EXTRA_TITLE,entry.name())
+            .putStringArrayListExtra("local_queue",urls).putStringArrayListExtra("local_titles",titles)
+            .putExtra("local_index",index));
     }
 
-    private void openUri(Uri uri) { openUri(uri, null); }
+    private void openUri(Uri uri) {
+        if(uri==null)return;
+        try{openUri(uri,getContentResolver().getType(uri));}
+        catch(SecurityException ex){Toast.makeText(this,R.string.no_media,Toast.LENGTH_SHORT).show();}
+    }
 
     private void openUri(Uri uri, String mime) {
         if (uri == null) return;

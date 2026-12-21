@@ -121,4 +121,14 @@
 <string name="backup_notice">This file may contain private IPTV URLs. Keep it private. Local playlists must be selected again after transfer.</string>
 <string name="backup_done">Done</string>
 <string name="backup_failed">Could not open or process the backup.</string>
+<string name="retry_play">Retry</string>
+<string name="section_appearance">Appearance and language</string>
+<string name="section_media_controls">Playback and input</string>
+<string name="section_data_options">Data and backup</string>
+<string name="stop_playback">Stop and close</string>
+<string name="first_frame">First frame</string>
+<string name="rebuffer">Rebuffering</string>
+<string name="decoder_label">Decoder</string>
+<string name="dropped_frames">Dropped frames</string>
+<string name="buffer_label">Buffer</string>
 </resources>
