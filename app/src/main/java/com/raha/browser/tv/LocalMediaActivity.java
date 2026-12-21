@@ -58,7 +58,7 @@ public class LocalMediaActivity extends AppCompatActivity {
 
         status = findViewById(R.id.localMediaStatus);
         ListView list = findViewById(R.id.mediaList);
-        adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>());
+        adapter = new ArrayAdapter<>(this, R.layout.tv_list_row, new ArrayList<>());
         list.setAdapter(adapter);
 
         findViewById(R.id.localMediaClose).setOnClickListener(v -> finish());
@@ -199,8 +199,11 @@ public class LocalMediaActivity extends AppCompatActivity {
             List<MediaEntry> found=new ArrayList<>();java.util.Map<String,DocumentFile> nodes=new java.util.HashMap<>();
             try{for(DocumentFile child:folder.listFiles()){
                 if(Thread.currentThread().isInterrupted())return;
-                if(child.isDirectory()||supported(child.getName(),child.getType())){
-                    found.add(new MediaEntry((child.isDirectory()?"▣ ":"")+(child.getName()==null?getString(R.string.unnamed_file):child.getName()),child.getUri(),null,child.isDirectory(),child.getType()));nodes.put(child.getUri().toString(),child);
+                boolean directory=child.isDirectory();
+                String name=child.getName(),mime=child.getType();
+                if(directory||supported(name,mime)){
+                    if(!directory&&name!=null&&(mime==null||mime.equals("application/octet-stream")))mime=guessMime(name);
+                    found.add(new MediaEntry((directory?"▣ ":"")+(name==null?getString(R.string.unnamed_file):name),child.getUri(),null,directory,mime));nodes.put(child.getUri().toString(),child);
                 }
             }}catch(SecurityException ignored){}
             found.sort(Comparator.comparing((MediaEntry e)->!e.directory()).thenComparing(MediaEntry::name,EpisodeOrder::compare));

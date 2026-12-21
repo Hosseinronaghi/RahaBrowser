@@ -114,7 +114,6 @@ public class IptvActivity extends AppCompatActivity {
             @Override public void onCues(androidx.media3.common.text.CueGroup group){playerView.render(group.cues);}
         });
         chrome.start();
-        ((RatioPlayerView)playerView).aspect(new AppSettings(this).number("player_aspect",0));
         player.addListener(new androidx.media3.common.Player.Listener(){
             @Override public void onTimelineChanged(androidx.media3.common.Timeline timeline,int reason){chrome.updateQueue();}
         });

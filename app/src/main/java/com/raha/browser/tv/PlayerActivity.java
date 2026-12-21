@@ -68,7 +68,7 @@ public class PlayerActivity extends AppCompatActivity {
     private String subtitleOriginal;
     private String subtitleMimeType;
     private int subtitleOffsetMs;
-    private java.io.File shiftedSubtitle;
+
     private final java.util.concurrent.ExecutorService subtitleWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
 
 
@@ -80,6 +80,7 @@ public class PlayerActivity extends AppCompatActivity {
         mediaUrl = getIntent().getStringExtra(EXTRA_URL);
         if (mediaUrl == null || mediaUrl.isBlank()) { finish(); return; }
         mediaMime = getIntent().getStringExtra(EXTRA_MIME_TYPE);
+        if(getIntent().getBooleanExtra("private",false))getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         if (isImage(mediaUrl, mediaMime)) { showImage(mediaUrl); return; }
 
         setContentView(R.layout.activity_player);
@@ -87,6 +88,7 @@ public class PlayerActivity extends AppCompatActivity {
         playerView = findViewById(R.id.playerView);
         TextView title = findViewById(R.id.playerTitle);
         title.setText(getIntent().getStringExtra(EXTRA_TITLE));
+        findViewById(R.id.playerStop).setOnClickListener(v->{player.pause();finish();});
         findViewById(R.id.playerBack).setOnClickListener(v -> finish());
         findViewById(R.id.playerSubtitle).setOnClickListener(v -> {try{subtitlePicker.launch(new String[]{"*/*"});}catch(android.content.ActivityNotFoundException | SecurityException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}});
         findViewById(R.id.playerSettings).setOnClickListener(v -> showPlayerSettings());
@@ -202,7 +204,11 @@ public class PlayerActivity extends AppCompatActivity {
         MediaItem.Builder builder = new MediaItem.Builder().setUri(Uri.parse(mediaUrl));
         String mime = mediaMime == null || mediaMime.isBlank() ? inferMime(mediaUrl) : normalizeMime(mediaMime);
         if (mime != null && !mime.isBlank() && !mime.endsWith("/*")) builder.setMimeType(mime);
-        if (!externalSubtitles.isEmpty()) builder.setSubtitleConfigurations(externalSubtitles);
+        if (!externalSubtitles.isEmpty()){
+            builder.setSubtitleConfigurations(externalSubtitles);
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build());
+        }
         resetMetrics();
         if(player.getCurrentMediaItem()!=null){
             player.replaceMediaItem(player.getCurrentMediaItemIndex(),builder.build());
@@ -335,13 +341,33 @@ public class PlayerActivity extends AppCompatActivity {
         int[] delta={-1000,-250,0,250,1000};
         new TvDialog(this).setTitle(getString(R.string.subtitle_timing)+" ("+subtitleOffsetMs+" ms)").setItems(labels,(d,w)->{subtitleOffsetMs=w==2?0:Math.max(-60000,Math.min(60000,subtitleOffsetMs+delta[w]));applySubtitleOffset();}).show();
     }
+    private final List<java.io.File> subtitleFiles=new ArrayList<>();
     private void applySubtitleOffset(){
-        try{
-            if(shiftedSubtitle==null)shiftedSubtitle=java.io.File.createTempFile("subtitle-",".txt",getCacheDir());
-            try(java.io.OutputStream out=new java.io.FileOutputStream(shiftedSubtitle)){out.write(SubtitleTiming.shift(subtitleOriginal,subtitleOffsetMs).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
-            externalSubtitles.clear();externalSubtitles.add(new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(shiftedSubtitle)).setMimeType(subtitleMimeType).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).setLabel(getString(R.string.external_subtitle)).build());
-            boolean playing=player.getPlayWhenReady();setMediaItem(playing);
-        }catch(Exception e){Toast.makeText(this,R.string.subtitle_load_failed,Toast.LENGTH_LONG).show();}
+        int generation=++subtitleGeneration;
+        String original=subtitleOriginal;
+        long offset=subtitleOffsetMs;
+        subtitleWorker.execute(()->{
+            java.io.File temp=null;
+            try{
+                temp=java.io.File.createTempFile("subtitle-",".txt",getCacheDir());
+                try(java.io.OutputStream out=new java.io.FileOutputStream(temp)){
+                    out.write(SubtitleTiming.shift(original,offset).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                java.io.File ready=temp;
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing()||generation!=subtitleGeneration){ready.delete();return;}
+                    subtitleFiles.add(ready);
+                    externalSubtitles.clear();
+                    externalSubtitles.add(new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(ready))
+                        .setMimeType(subtitleMimeType).setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .setLabel(getString(R.string.external_subtitle)).build());
+                    setMediaItem(player.getPlayWhenReady());
+                });
+            }catch(Exception e){
+                if(temp!=null)temp.delete();
+                runOnUiThread(()->{if(!isDestroyed()&&generation==subtitleGeneration)Toast.makeText(this,R.string.subtitle_load_failed,Toast.LENGTH_LONG).show();});
+            }
+        });
     }
     private void chooseTrack(int type){
         List<String> labels=new ArrayList<>();List<androidx.media3.common.TrackSelectionOverride> choices=new ArrayList<>();
@@ -366,7 +392,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
     private void showDiagnostics(){
         androidx.media3.common.Format f=player.getVideoFormat();
-        String info="First frame: "+(firstFrameMs<0?"—":firstFrameMs+" ms")+"\nRebuffer: "+rebufferCount+" / "+(rebufferMs+(rebufferAt==0?0:android.os.SystemClock.elapsedRealtime()-rebufferAt))+" ms\nDecoder: "+decoderName+"\nDropped frames: "+droppedFrames+"\nBuffer: "+player.getTotalBufferedDuration()+" ms";
+        String info=getString(R.string.first_frame)+": "+(firstFrameMs<0?"—":firstFrameMs+" ms")+"\n"+getString(R.string.rebuffer)+": "+rebufferCount+" / "+(rebufferMs+(rebufferAt==0?0:android.os.SystemClock.elapsedRealtime()-rebufferAt))+" ms\n"+getString(R.string.decoder_label)+": "+decoderName+"\n"+getString(R.string.dropped_frames)+": "+droppedFrames+"\n"+getString(R.string.buffer_label)+": "+player.getTotalBufferedDuration()+" ms";
         if(f!=null)info+="\n"+f.width+"×"+f.height+" / "+f.codecs;
         new TvDialog(this).setTitle(R.string.playback_info).setMessage(info).setPositiveButton(android.R.string.ok,null).show();
     }
@@ -446,5 +472,5 @@ public class PlayerActivity extends AppCompatActivity {
             player.pause();
         }
     }
-    @Override protected void onDestroy() { if(chrome!=null)chrome.close();if(playerView!=null&&playerView.getSubtitleView()!=null)playerView.getSubtitleView().removeCallbacks(clearSubtitlePreview);subtitleWorker.shutdownNow();if(shiftedSubtitle!=null)shiftedSubtitle.delete(); if (player != null) { player.release(); player = null; } super.onDestroy(); }
+    @Override protected void onDestroy() { if(chrome!=null)chrome.close();if(playerView!=null&&playerView.getSubtitleView()!=null)playerView.getSubtitleView().removeCallbacks(clearSubtitlePreview);subtitleWorker.shutdownNow(); if (player != null) { player.release(); player = null; } for(java.io.File file:subtitleFiles)file.delete();super.onDestroy(); }
 }

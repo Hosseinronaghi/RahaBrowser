@@ -53,8 +53,8 @@ public class MainActivity extends AppCompatActivity {
     public static final String HOME_URL = "https://appassets.androidplatform.net/assets/home/index.html";
     private static final String FRIENDLY_HOME = "raha://home";
     private static final int MAX_TABS = 5;
-    private String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 RahaTVBrowser/0.6";
-    private String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 RahaTVBrowser/0.6";
+    private String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 RahaTVBrowser/0.7";
+    private String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 RahaTVBrowser/0.7";
 
     private final List<BrowserTab> tabs = new ArrayList<>();
     private final AtomicLong tabIds = new AtomicLong(1);
@@ -220,7 +220,7 @@ public class MainActivity extends AppCompatActivity {
     private JSONArray entriesJson(List<BrowserStore.Entry> list)throws Exception{JSONArray a=new JSONArray();for(BrowserStore.Entry e:list){JSONObject o=new JSONObject();o.put("title",e.title());o.put("url",e.url());a.put(o);}return a;}
     private void handleHomeAction(String action,String value){switch(action){case"open"->loadInput(value);case"search"->loadInput(value);case"keyboard"->AddressKeyboard.show(this,value,this::loadInput);case"voice"->startVoice();case"newtab"->createTab(false,HOME_URL);case"files"->startActivity(new Intent(this,LocalMediaActivity.class));case"iptv"->startActivity(new Intent(this,IptvActivity.class));case"settings"->startActivity(new Intent(this,SettingsActivity.class));}}
 
-    private void injectVideoDetector(WebView web){String js="javascript:(function(){try{function s(u){if(u&&typeof u==='string'&&!u.startsWith('blob:'))RahaVideo.onVideoFound(u);}document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src));if(window.jwplayer){try{for(var i=0;i<8;i++){var j=window.jwplayer(i);if(j&&j.getPlaylistItem){var p=j.getPlaylistItem();if(p){s(p.file);(p.sources||[]).forEach(x=>s(x.file));}}}}catch(e){}}new MutationObserver(()=>document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src))).observe(document.documentElement,{childList:true,subtree:true,attributes:true});}catch(e){}})();";web.evaluateJavascript(js,null);}
+    private void injectVideoDetector(WebView web){String js="javascript:(function(){try{function s(u){if(u&&typeof u==='string'&&!u.startsWith('blob:'))RahaVideo.onVideoFound(u);}document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src));if(window.jwplayer){try{for(var i=0;i<8;i++){var j=window.jwplayer(i);if(j&&j.getPlaylistItem){var p=j.getPlaylistItem();if(p){s(p.file);(p.sources||[]).forEach(x=>s(x.file));}}}}catch(e){}}if(!window.__rahaWatch){var timer;window.__rahaWatch=new MutationObserver(function(){if(timer)return;timer=setTimeout(function(){timer=null;document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src));},300);});window.__rahaWatch.observe(document.documentElement,{childList:true,subtree:true,attributeFilter:['src']});}}catch(e){}})();";web.evaluateJavascript(js,null);}
 
     private void switchToTab(int index){if(index<0||index>=tabs.size())return;BrowserTab old=currentTab();if(old!=null&&old.webView!=null)pauseWeb(old.webView);webContainer.removeAllViews();currentTabIndex=index;BrowserTab selected=tabs.get(index);boolean lazy=selected.webView==null;if(lazy){selected.webView=new WebView(this);configureWebView(selected.webView,selected.privateMode);}WebView web=selected.webView;if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);webContainer.addView(web,new FrameLayout.LayoutParams(-1,-1));web.onResume();adjustWebBounds(web,tabs.get(index).url);addressBar.setText(isHome(tabs.get(index).url)?FRIENDLY_HOME:tabs.get(index).url);web.requestFocus();detectedMediaUrl=tabs.get(index).mediaUrl;updateFavoriteIcon();updateToolbarModes();if(lazy)web.loadUrl(selected.url);}
     @Nullable private BrowserTab currentTab(){return currentTabIndex>=0&&currentTabIndex<tabs.size()?tabs.get(currentTabIndex):null;}
@@ -228,7 +228,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void showTabsDialog(){
         LinearLayout rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);
-        AlertDialog dialog=new TvDialog(this).setTitle(R.string.tabs).setView(rows)
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(rows);
+        AlertDialog dialog=new TvDialog(this).setTitle(R.string.tabs).setView(scroll)
             .setPositiveButton(R.string.new_tab,(d,w)->createTab(false,HOME_URL)).setNegativeButton(android.R.string.cancel,null).create();
         for(int i=0;i<tabs.size();i++){
             final int index=i;BrowserTab t=tabs.get(i);LinearLayout row=new LinearLayout(this);
@@ -268,6 +269,7 @@ public class MainActivity extends AppCompatActivity {
             ws.setBuiltInZoomControls(true);
             ws.setDisplayZoomControls(false);
             t.webView.setInitialScale(0);
+            adjustWebBounds(t.webView,t.url);
         }
         updateToolbarModes();
         Toast.makeText(this,desktop?R.string.desktop_mode_enabled:R.string.mobile_mode_enabled,Toast.LENGTH_SHORT).show();
@@ -317,7 +319,7 @@ public class MainActivity extends AppCompatActivity {
         WebView replacement=new WebView(this);
         configureWebView(replacement,target);
         BrowserTab tab=new BrowserTab(tabIds.getAndIncrement(),replacement,target);
-        tab.title=old.title;
+        tab.title=target?old.title:getString(R.string.home_title);
         tab.url=url;
         tabs.set(index,tab);
         old.webView.stopLoading();
@@ -331,7 +333,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void injectViewportMode(WebView web){
         // Never rewrite the site's CSS: overview mode computes the desktop fit.
-        if(settings.desktop()) web.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=1280,user-scalable=yes';})()",null);
+        if(settings.desktop()) web.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.content='width=1280,user-scalable=yes';})()",null);
     }
 
     private void openDetectedMedia(){if(detectedMediaUrl==null||detectedMediaUrl.isBlank()){WebView w=currentWeb();if(w!=null)injectVideoDetector(w);Toast.makeText(this,R.string.no_media_detected,Toast.LENGTH_SHORT).show();return;}openPlayer(detectedMediaUrl,currentTab()==null?null:currentTab().url);}
@@ -392,6 +394,13 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             if(webFocused){float step=cursor.speed();WebView w=currentWeb();switch(e.getKeyCode()){
+                case KeyEvent.KEYCODE_MEDIA_NEXT,KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    if(w!=null&&e.getRepeatCount()==0){
+                        String rel=e.getKeyCode()==KeyEvent.KEYCODE_MEDIA_NEXT?"next":"prev";
+                        w.evaluateJavascript("(function(){if(!document.querySelector('video,audio'))return;var a=document.querySelector('a[rel~="+rel+"],link[rel~="+rel+"]');if(a&&a.href){var u=new URL(a.href,location.href);if(u.origin===location.origin&&/^https?:$/.test(u.protocol))location.assign(u.href);}})()",null);
+                    }
+                    return true;
+                }
                 case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,KeyEvent.KEYCODE_MEDIA_PLAY,KeyEvent.KEYCODE_MEDIA_PAUSE,KeyEvent.KEYCODE_MEDIA_STOP,KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,KeyEvent.KEYCODE_MEDIA_REWIND -> {if(w!=null){int k=e.getKeyCode();String action=k==KeyEvent.KEYCODE_MEDIA_PLAY?"v.play()":k==KeyEvent.KEYCODE_MEDIA_PAUSE||k==KeyEvent.KEYCODE_MEDIA_STOP?"v.pause()":k==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD?"v.currentTime+=10":k==KeyEvent.KEYCODE_MEDIA_REWIND?"v.currentTime=Math.max(0,v.currentTime-10)":"v.paused?v.play():v.pause()";w.evaluateJavascript("(function(){var a=Array.from(document.querySelectorAll('video,audio'));var v=a.find(function(m){return !m.paused})||a.sort(function(x,y){return y.clientWidth*y.clientHeight-x.clientWidth*x.clientHeight})[0];if(v){"+action+";}})()",null);}return true;}
                 case KeyEvent.KEYCODE_PAGE_UP,KeyEvent.KEYCODE_CHANNEL_UP -> {if(w!=null)w.scrollBy(0,-360);return true;}
                 case KeyEvent.KEYCODE_PAGE_DOWN,KeyEvent.KEYCODE_CHANNEL_DOWN -> {if(w!=null)w.scrollBy(0,360);return true;}

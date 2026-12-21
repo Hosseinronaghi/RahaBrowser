@@ -109,7 +109,8 @@ final class PlayerChrome {
             consumed=KeyEvent.KEYCODE_UNKNOWN;
         }
         if(suspended||event.getAction()!=KeyEvent.ACTION_DOWN)return false;
-        if(!fullscreen && normalOnly!=null && !player.hasFocus())return false;
+        if(!fullscreen && !player.hasFocus() && (key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER||
+            (key>=KeyEvent.KEYCODE_DPAD_UP&&key<=KeyEvent.KEYCODE_DPAD_CENTER)))return false;
         var p=player.getPlayer();
         if(p==null)return false;
         boolean ok=key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER;
