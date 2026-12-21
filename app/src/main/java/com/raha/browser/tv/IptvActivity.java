@@ -79,10 +79,17 @@ public class IptvActivity extends AppCompatActivity {
         ListView channelList = findViewById(R.id.channelList);
         ListView playlistList = findViewById(R.id.playlistList);
         EditText search = findViewById(R.id.channelSearch);
-        PlayerView playerView = findViewById(R.id.iptvPlayer);
+        RatioPlayerView playerView = findViewById(R.id.iptvPlayer);
 
-        channelAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>());
-        sourceAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, savedSources);
+        channelAdapter = new ArrayAdapter<String>(this, R.layout.tv_list_row, new ArrayList<>()){
+            @Override public android.view.View getView(int index,android.view.View recycled,android.view.ViewGroup parent){
+                TextView row=(TextView)super.getView(index,recycled,parent);
+                row.setTypeface(FontManager.vazirmatn(getContext()));
+                if(visibleChannels.get(index)==active)row.setText("▶  "+getItem(index));
+                return row;
+            }
+        };
+        sourceAdapter = new ArrayAdapter<>(this, R.layout.tv_list_row, savedSources);
         channelList.setAdapter(channelAdapter);
         playlistList.setAdapter(sourceAdapter);
         loadSavedSources();
@@ -98,6 +105,14 @@ public class IptvActivity extends AppCompatActivity {
         playerView.setKeepScreenOn(true);
         if(playerView.getSubtitleView()!=null)playerView.getSubtitleView().setStyle(new androidx.media3.ui.CaptionStyleCompat(android.graphics.Color.WHITE,0xA0000000,0,androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,android.graphics.Color.BLACK,FontManager.vazirmatn(this)));
         playerView.setPlayer(player);
+        AppSettings settings=new AppSettings(this);
+        playerView.aspect(settings.number("player_aspect",0));
+        int style=settings.number("subtitle_style",0);
+        playerView.styleCaption(style==1?0xffffff00:0xffffffff,style==2?0:Math.round(settings.number("subtitle_opacity",70)*2.55f)<<24,
+                settings.decimal("subtitle_size",.0533f),settings.decimal("subtitle_bottom",.08f));
+        player.addListener(new androidx.media3.common.Player.Listener(){
+            @Override public void onCues(androidx.media3.common.text.CueGroup group){playerView.render(group.cues);}
+        });
         chrome.start();
         ((RatioPlayerView)playerView).aspect(new AppSettings(this).number("player_aspect",0));
         player.addListener(new androidx.media3.common.Player.Listener(){
@@ -245,7 +260,7 @@ public class IptvActivity extends AppCompatActivity {
     }
 
     private void play(Channel channel){play(channel,channel==manifest);}
-    private Channel manifest;
+    private Channel manifest,active;
     private void play(Channel channel,boolean hls) {
         Map<String,String> headers=new HashMap<>(channel.headers());
         String userAgent=headers.remove("User-Agent"); if(userAgent==null||userAgent.isBlank())userAgent=PlayerActivity.DEFAULT_USER_AGENT;
@@ -255,7 +270,9 @@ public class IptvActivity extends AppCompatActivity {
         String mime=hls?MimeTypes.APPLICATION_M3U8:mimeFor(channel.url()); if(!mime.isBlank())item.setMimeType(mime);
         player.setMediaSource(mediaSourceFactory.createMediaSource(item.build()));
         player.prepare(); player.play();
+        active=channel;
         nowPlaying.setText(channel.name());
+        channelAdapter.notifyDataSetChanged();
     }
 
     private record ParsedUrl(String url, Map<String,String> headers) {}
@@ -285,7 +302,20 @@ public class IptvActivity extends AppCompatActivity {
         findViewById(R.id.iptvLoadFile).setVisibility(enabled?android.view.View.GONE:android.view.View.VISIBLE);
         chrome.setFullscreen(enabled);
     }
-    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){return chrome!=null&&chrome.key(e)||super.dispatchKeyEvent(e);}
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
+        int key=e.getKeyCode();
+        if(key==android.view.KeyEvent.KEYCODE_CHANNEL_UP||key==android.view.KeyEvent.KEYCODE_CHANNEL_DOWN||
+            key==android.view.KeyEvent.KEYCODE_MEDIA_NEXT||key==android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS){
+            if(e.getAction()==android.view.KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&!visibleChannels.isEmpty()){
+                boolean forward=key==android.view.KeyEvent.KEYCODE_CHANNEL_UP||key==android.view.KeyEvent.KEYCODE_MEDIA_NEXT;
+                int current=visibleChannels.indexOf(active);
+                int next=current<0?0:Math.floorMod(current+(forward?1:-1),visibleChannels.size());
+                play(visibleChannels.get(next));
+                ((ListView)findViewById(R.id.channelList)).setSelection(next);
+            }
+            return true;
+        }
+        return chrome!=null&&chrome.key(e)||super.dispatchKeyEvent(e);}
     @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e){if(chrome!=null)chrome.motion(e);return super.dispatchGenericMotionEvent(e);}
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){if(chrome!=null)chrome.motion(e);return super.dispatchTouchEvent(e);}
     @Override public void onWindowFocusChanged(boolean has){super.onWindowFocusChanged(has);if(chrome!=null)chrome.suspend(!has);}

@@ -213,7 +213,7 @@ public class MainActivity extends AppCompatActivity {
     private BrowserTab findTab(WebView v){for(BrowserTab t:tabs)if(t.webView==v)return t;return null;}
     private void injectHome(WebView web){
         try{
-            JSONObject o=new JSONObject(); o.put("lang",currentLanguageIsPersian()?"fa":"en"); o.put("dir",resolvedRtl()?"rtl":"ltr"); o.put("theme",resolvedTheme()); o.put("favorites",entriesJson(store.favorites())); o.put("history",entriesJson(store.history()));
+            JSONObject o=new JSONObject(); o.put("lang",currentLanguageIsPersian()?"fa":"en"); o.put("dir",resolvedRtl()?"rtl":"ltr"); o.put("theme",resolvedTheme()); o.put("favorites",entriesJson(store.favorites())); BrowserTab tab=findTab(web);o.put("history",tab!=null&&tab.privateMode?new org.json.JSONArray():entriesJson(store.history()));
             web.evaluateJavascript("window.RahaHomePage&&RahaHomePage.render("+o+");",null);
         }catch(Exception ignored){}
     }
@@ -377,6 +377,7 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             if(webFocused && isHome(((WebView) focused).getUrl()) && e.hasNoModifiers()){
+                if(key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER)return super.dispatchKeyEvent(e);
                 String command=switch(key){
                     case KeyEvent.KEYCODE_DPAD_LEFT -> "left";
                     case KeyEvent.KEYCODE_DPAD_RIGHT -> "right";
@@ -391,7 +392,7 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             if(webFocused){float step=cursor.speed();WebView w=currentWeb();switch(e.getKeyCode()){
-                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,KeyEvent.KEYCODE_MEDIA_PLAY,KeyEvent.KEYCODE_MEDIA_PAUSE,KeyEvent.KEYCODE_MEDIA_STOP,KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,KeyEvent.KEYCODE_MEDIA_REWIND -> {if(w!=null){int k=e.getKeyCode();String action=k==KeyEvent.KEYCODE_MEDIA_PLAY?"v.play()":k==KeyEvent.KEYCODE_MEDIA_PAUSE||k==KeyEvent.KEYCODE_MEDIA_STOP?"v.pause()":k==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD?"v.currentTime+=10":k==KeyEvent.KEYCODE_MEDIA_REWIND?"v.currentTime=Math.max(0,v.currentTime-10)":"v.paused?v.play():v.pause()";w.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){"+action+";})",null);}return true;}
+                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,KeyEvent.KEYCODE_MEDIA_PLAY,KeyEvent.KEYCODE_MEDIA_PAUSE,KeyEvent.KEYCODE_MEDIA_STOP,KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,KeyEvent.KEYCODE_MEDIA_REWIND -> {if(w!=null){int k=e.getKeyCode();String action=k==KeyEvent.KEYCODE_MEDIA_PLAY?"v.play()":k==KeyEvent.KEYCODE_MEDIA_PAUSE||k==KeyEvent.KEYCODE_MEDIA_STOP?"v.pause()":k==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD?"v.currentTime+=10":k==KeyEvent.KEYCODE_MEDIA_REWIND?"v.currentTime=Math.max(0,v.currentTime-10)":"v.paused?v.play():v.pause()";w.evaluateJavascript("(function(){var a=Array.from(document.querySelectorAll('video,audio'));var v=a.find(function(m){return !m.paused})||a.sort(function(x,y){return y.clientWidth*y.clientHeight-x.clientWidth*x.clientHeight})[0];if(v){"+action+";}})()",null);}return true;}
                 case KeyEvent.KEYCODE_PAGE_UP,KeyEvent.KEYCODE_CHANNEL_UP -> {if(w!=null)w.scrollBy(0,-360);return true;}
                 case KeyEvent.KEYCODE_PAGE_DOWN,KeyEvent.KEYCODE_CHANNEL_DOWN -> {if(w!=null)w.scrollBy(0,360);return true;}
                 case KeyEvent.KEYCODE_DPAD_LEFT-> {cursor.setVisibility(View.VISIBLE);cursor.move(-step,0);return true;}

@@ -54,7 +54,7 @@ public class PlayerActivity extends AppCompatActivity {
     private float subtitleBottom;
     private int subtitleOpacity;
     private ExoPlayer player;
-    private PlayerView playerView;
+    private RatioPlayerView playerView;
     private String mediaUrl;
     private String mediaMime;
     private final List<MediaItem.SubtitleConfiguration> externalSubtitles = new ArrayList<>();
@@ -152,6 +152,7 @@ public class PlayerActivity extends AppCompatActivity {
         });
         if(prefs.flag("player_resume",true)&&!getIntent().getBooleanExtra("private",false))resumePosition=getSharedPreferences("resume",MODE_PRIVATE).getLong(Integer.toHexString(mediaUrl.hashCode()),0);
         player.addListener(new Player.Listener() {
+            @Override public void onCues(androidx.media3.common.text.CueGroup group){playerView.render(group.cues);}
             @Override public void onTimelineChanged(androidx.media3.common.Timeline timeline,int reason){
                 if(chrome!=null)chrome.updateQueue();
             }
@@ -281,11 +282,11 @@ public class PlayerActivity extends AppCompatActivity {
     private void chooseSubtitleOpacity(){
         new TvDialog(this).setTitle(R.string.subtitle_opacity).setItems(new String[]{"0%","35%","70%","100%"},(d,w)->{subtitleOpacity=new int[]{0,35,70,100}[w];prefs.put("subtitle_opacity",subtitleOpacity);applySubtitleStyle();previewSubtitle();}).show();
     }
-    private final Runnable clearSubtitlePreview=()->{if(player!=null&&playerView.getSubtitleView()!=null)playerView.getSubtitleView().setCues(player.getCurrentCues().cues);};
+    private final Runnable clearSubtitlePreview=()->{if(player!=null&&playerView.getSubtitleView()!=null){playerView.render(player.getCurrentCues().cues);playerView.getSubtitleView().setCues(player.getCurrentCues().cues);}};
     private void previewSubtitle(){
         SubtitleView view=playerView.getSubtitleView();if(view==null)return;
         view.removeCallbacks(clearSubtitlePreview);
-        view.setCues(java.util.List.of(new androidx.media3.common.text.Cue.Builder().setText(getString(R.string.subtitle_preview)).build()));
+        playerView.render(java.util.List.of(new androidx.media3.common.text.Cue.Builder().setText(getString(R.string.subtitle_preview)).build()));
         view.postDelayed(clearSubtitlePreview,2000);
     }
     private void applyResize(){((RatioPlayerView)playerView).aspect(resizeModeIndex);}
@@ -324,6 +325,7 @@ public class PlayerActivity extends AppCompatActivity {
         subtitleView.setApplyEmbeddedFontSizes(false);
         subtitleView.setFractionalTextSize(subtitleSize);
         subtitleView.setBottomPaddingFraction(subtitleBottom);
+        playerView.styleCaption(foreground,background,subtitleSize,subtitleBottom);
         subtitleView.setStyle(new CaptionStyleCompat(foreground, background, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, typeface));
     }
 

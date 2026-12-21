@@ -11,7 +11,7 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
-        <Button android:id="@+id/localMediaClose" style="@style/ToolbarButton" android:text="×" android:contentDescription="@string/close"/>
+        <ImageButton android:id="@+id/localMediaClose" style="@style/ToolbarIconButton" android:src="@drawable/ic_close" android:contentDescription="@string/close"/>
         <Button android:id="@+id/localMediaUp" style="@style/ToolbarButton" android:text="↑" android:contentDescription="@string/up_folder"/>
         <TextView
             android:layout_width="0dp"
@@ -19,7 +19,7 @@
             android:layout_weight="1"
             android:text="@string/files"
             android:textColor="@color/toolbar_text"
-            android:textSize="28sp"
+            android:textSize="23sp"
             android:textStyle="bold"/>
     </LinearLayout>
 

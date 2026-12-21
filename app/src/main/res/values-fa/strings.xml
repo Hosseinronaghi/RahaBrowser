@@ -122,4 +122,7 @@
 <string name="backup_done">انجام شد</string>
 <string name="backup_failed">باز کردن یا پردازش نسخهٔ پشتیبان ممکن نشد.</string>
 <string name="retry_play">تلاش دوباره</string>
+<string name="section_appearance">ظاهر و زبان</string>
+<string name="section_media_controls">پخش و کنترل</string>
+<string name="section_data_options">داده‌ها و پشتیبان‌گیری</string>
 </resources>

@@ -122,4 +122,7 @@
 <string name="backup_done">Done</string>
 <string name="backup_failed">Could not open or process the backup.</string>
 <string name="retry_play">Retry</string>
+<string name="section_appearance">Appearance and language</string>
+<string name="section_media_controls">Playback and input</string>
+<string name="section_data_options">Data and backup</string>
 </resources>

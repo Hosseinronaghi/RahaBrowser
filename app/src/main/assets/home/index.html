@@ -72,6 +72,13 @@ body{background:radial-gradient(ellipse at 50% 0,var(--hover),transparent 60%),v
 .history .card:focus{background:var(--hover)}
 .section-heading{margin-top:18px}
 h2{font-size:17px}
+@media(max-width:720px),(max-height:380px){
+  main{padding-block-start:10px}
+  .search{margin-block:10px}
+  .section-heading{margin-top:6px;min-height:25px}
+  .quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,90px),1fr));gap:5px}
+  .quick .card{padding-inline:5px;gap:4px}
+}
 </style>
 </head>
 <body>
