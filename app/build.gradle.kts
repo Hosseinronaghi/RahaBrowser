@@ -14,7 +14,7 @@ android {
         applicationId = "com.raha.browser.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
+        versionCode = 25
         versionName = "0.7.0"
 
         vectorDrawables.useSupportLibrary = true
@@ -40,7 +40,7 @@ android {
             initWith(getByName("release"))
             when (signingMode) {
                 "qa" -> { applicationIdSuffix = ".qa"; versionNameSuffix = "-qa" }
-                "rc1-upgrade" -> { applicationIdSuffix = ".preview"; versionNameSuffix = "-preview" }
+                "rc1-upgrade" -> { applicationIdSuffix = ".preview" }
             }
             isDebuggable = false
             isMinifyEnabled = true

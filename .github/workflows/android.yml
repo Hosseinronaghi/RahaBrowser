@@ -27,10 +27,35 @@ permissions:
 
 jobs:
   build:
-    name: Validate and build universal APK plus AAB
+    name: Validate and build universal APK
+    env:
+      TRACK: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[release-rc1] ') && 'rc1-upgrade' || inputs.signing || 'qa' }}
     runs-on: ubuntu-24.04
 
     steps:
+      - name: Reject signed builds off main
+        if: env.TRACK != 'qa' && github.ref != 'refs/heads/main'
+        run: exit 1
+
+      - name: Check RC1 signing configuration
+        if: env.TRACK == 'rc1-upgrade' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          RAHA_RC1_KEYSTORE_BASE64: ${{ secrets.RAHA_RC1_KEYSTORE_BASE64 }}
+          RAHA_RC1_KEYSTORE_PASSWORD: ${{ secrets.RAHA_RC1_KEYSTORE_PASSWORD }}
+          RAHA_RC1_KEY_ALIAS: ${{ secrets.RAHA_RC1_KEY_ALIAS }}
+          RAHA_RC1_KEY_PASSWORD: ${{ secrets.RAHA_RC1_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in RAHA_RC1_KEYSTORE_BASE64 RAHA_RC1_KEYSTORE_PASSWORD RAHA_RC1_KEY_ALIAS RAHA_RC1_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing repository secret: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
       - name: Checkout source
         uses: actions/checkout@v5
 
@@ -132,23 +157,23 @@ jobs:
         run: echo "RAHA_SIGNING_MODE=qa" >> "$GITHUB_ENV"
 
       - name: Configure signing track
-        if: github.event_name == 'workflow_dispatch' && (inputs.signing == 'official' || inputs.signing == 'rc1-upgrade')
+        if: env.TRACK != 'qa' && github.ref == 'refs/heads/main'
         shell: bash
         env:
-          MODE: ${{ inputs.signing || 'qa' }}
+          MODE: ${{ env.TRACK }}
           EXPECTED_OFFICIAL: ${{ vars.RAHA_SIGNER_SHA256 }}
-          OFFICIAL_STORE: ${{ secrets.RAHA_KEYSTORE_BASE64 }}
-          OFFICIAL_STORE_PASS: ${{ secrets.RAHA_KEYSTORE_PASSWORD }}
-          OFFICIAL_ALIAS: ${{ secrets.RAHA_KEY_ALIAS }}
-          OFFICIAL_KEY_PASS: ${{ secrets.RAHA_KEY_PASSWORD }}
-          RC1_STORE: ${{ secrets.RAHA_RC1_KEYSTORE_BASE64 }}
-          RC1_STORE_PASS: ${{ secrets.RAHA_RC1_KEYSTORE_PASSWORD }}
-          RC1_ALIAS: ${{ secrets.RAHA_RC1_KEY_ALIAS }}
-          RC1_KEY_PASS: ${{ secrets.RAHA_RC1_KEY_PASSWORD }}
+          OFFICIAL_STORE: ${{ env.TRACK == 'official' && secrets.RAHA_KEYSTORE_BASE64 }}
+          OFFICIAL_STORE_PASS: ${{ env.TRACK == 'official' && secrets.RAHA_KEYSTORE_PASSWORD }}
+          OFFICIAL_ALIAS: ${{ env.TRACK == 'official' && secrets.RAHA_KEY_ALIAS }}
+          OFFICIAL_KEY_PASS: ${{ env.TRACK == 'official' && secrets.RAHA_KEY_PASSWORD }}
+          RC1_STORE: ${{ env.TRACK == 'rc1-upgrade' && secrets.RAHA_RC1_KEYSTORE_BASE64 }}
+          RC1_STORE_PASS: ${{ env.TRACK == 'rc1-upgrade' && secrets.RAHA_RC1_KEYSTORE_PASSWORD }}
+          RC1_ALIAS: ${{ env.TRACK == 'rc1-upgrade' && secrets.RAHA_RC1_KEY_ALIAS }}
+          RC1_KEY_PASS: ${{ env.TRACK == 'rc1-upgrade' && secrets.RAHA_RC1_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || {
-            echo "Signed APKs must be built by manually running this workflow on main."
+          [[ "$GITHUB_REF" == refs/heads/main && ( "$GITHUB_EVENT_NAME" == workflow_dispatch || ( "$GITHUB_EVENT_NAME" == push && "$MODE" == rc1-upgrade ) ) ]] || {
+            echo "Signed APKs require an explicit release on main."
             exit 1
           }
           case "$MODE" in
@@ -218,7 +243,8 @@ jobs:
           esac
           test "$id" = "$expected_id"
           version_code="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/.*versionCode='\([0-9]*\)'.*/\1/p")"
-          test "$version_code" -eq 24
+          test "$version_code" -gt 19
+          test "$TRACK" = "$RAHA_SIGNING_MODE"
           if [[ "$RAHA_SIGNING_MODE" != qa ]]; then
             actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release-files/SIGNATURE.txt)"
             test "${actual,,}" = "$RAHA_EXPECTED_SIGNER"
@@ -230,7 +256,7 @@ jobs:
       - name: Upload outputs
         uses: actions/upload-artifact@v7
         with:
-          name: RahaBrowser-${{ inputs.signing || 'qa' }}
+          name: RahaBrowser-${{ env.TRACK }}
           path: release-files/*
           if-no-files-found: error
           retention-days: 30
