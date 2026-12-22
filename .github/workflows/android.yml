@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -217,7 +218,7 @@ jobs:
           esac
           test "$id" = "$expected_id"
           version_code="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/.*versionCode='\([0-9]*\)'.*/\1/p")"
-          test "$version_code" -gt 20
+          test "$version_code" -eq 24
           if [[ "$RAHA_SIGNING_MODE" != qa ]]; then
             actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release-files/SIGNATURE.txt)"
             test "${actual,,}" = "$RAHA_EXPECTED_SIGNER"
@@ -240,3 +241,53 @@ jobs:
         if: always()
         shell: bash
         run: rm -f "$RUNNER_TEMP/raha-release.jks" "$RUNNER_TEMP/raha-signer.der"
+
+  smoke:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+      - name: Boot Android and test the packaged APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/raha-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sudo chown "$(id -un)" /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "system-images;android-33;google_apis;x86_64"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n raha -p "$ANDROID_AVD_HOME/raha.avd" -k "system-images;android-33;google_apis;x86_64"
+          adb start-server
+          if [[ ! -f "$ANDROID_AVD_HOME/raha.ini" ]]; then
+            test -f "$ANDROID_AVD_HOME/raha.avd/config.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s/raha.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/raha.ini"
+          fi
+          emulator -list-avds | grep -Fx raha
+          nohup "$ANDROID_HOME/emulator/emulator" -avd raha -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -skin 1280x720 > /tmp/avd.log 2>&1 </dev/null &
+          pid=$!
+          for i in {1..100}; do
+            kill -0 "$pid" || { tail -30 /tmp/avd.log; exit 1; }
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep -q 1 || { tail -30 /tmp/avd.log; exit 1; }
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          adb shell input keyevent 82
+          adb shell wm density 180
+      - name: Wait for verified artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..70}; do
+            if gh run download "$GITHUB_RUN_ID" --name RahaBrowser-qa --dir candidate; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - name: Run playback checks
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          trap 'adb emu kill || true' EXIT
+          adb install candidate/RahaBrowser-qa.apk
+          adb install -r candidate/RahaBrowser-qa.apk
+          python tests/device.py

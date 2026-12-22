@@ -14,8 +14,8 @@ android {
         applicationId = "com.raha.browser.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.7.0-rc5"
+        versionCode = 24
+        versionName = "0.7.0"
 
         vectorDrawables.useSupportLibrary = true
     }

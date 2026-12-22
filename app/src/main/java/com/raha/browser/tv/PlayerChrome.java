@@ -16,13 +16,17 @@ final class PlayerChrome {
     private final PlayerView player;
     private final View toolbar, normalOnly;
     private final WindowInsetsControllerCompat bars;
+    private final Transport controls;
     private boolean fullscreen, suspended, shown;
     private int consumed = KeyEvent.KEYCODE_UNKNOWN;
     private final Runnable focusPlay = () -> focusPrimary();
     private void focusPrimary(){
         if(suspended || (fullscreen && !shown))return;
-        View play=player.findViewById(androidx.media3.ui.R.id.exo_play_pause);
-        if(play!=null && play.isShown() && play.isEnabled())play.requestFocus();
+        View play=controls!=null?controls.play:player.findViewById(androidx.media3.ui.R.id.exo_play_pause);
+        if(play!=null && play.isShown() && play.isEnabled()){
+            play.setFocusableInTouchMode(true);
+            play.requestFocus();
+        }
     }
     boolean dismissControls(){
         if(!fullscreen || !shown)return false;
@@ -48,6 +52,7 @@ final class PlayerChrome {
 
     PlayerChrome(Activity activity, PlayerView player, View toolbar, View normalOnly, long timeout) {
         this.activity=activity; this.player=player; this.toolbar=toolbar; this.normalOnly=normalOnly; this.timeout=timeout;
+        controls=normalOnly==null?new Transport(activity,player.getPlayer()):null;
         bars=WindowCompat.getInsetsController(activity.getWindow(),player);
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
     }
@@ -66,9 +71,9 @@ final class PlayerChrome {
             player.setPointerIcon(null);
             toolbar.setVisibility(View.VISIBLE);
             player.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
-            player.setUseController(true);
+            if(controls!=null)controls.show(true);else player.setUseController(true);
             player.setControllerShowTimeoutMs((int)timeout);
-            player.showController();
+            if(controls==null)player.showController();
             player.post(focusPlay);
         }
     }
@@ -76,6 +81,7 @@ final class PlayerChrome {
         suspended=value;
         player.removeCallbacks(hide);
         if(!value&&fullscreen&&shown)reveal();
+        if(!value&&controls!=null&&controls.visible())player.post(focusPlay);
     }
     void reveal(){
         if(!fullscreen||suspended)return;
@@ -83,14 +89,16 @@ final class PlayerChrome {
         shown=true;
         player.setPointerIcon(null);
         toolbar.setVisibility(View.VISIBLE);
-        player.setUseController(true);
+        if(controls!=null)controls.show(true);else player.setUseController(true);
         player.setControllerShowTimeoutMs(0);
-        player.showController();
+        if(controls==null)player.showController();
         player.removeCallbacks(hide);
-        if(opening)player.post(focusPlay);
+        if(opening){focusPrimary();player.post(focusPlay);}
         if(timeout>0)player.postDelayed(hide,timeout);
     }
     private void hideControls(){
+        if(controls!=null&&controls.dragging()){player.postDelayed(hide,500);return;}
+        if(controls!=null)controls.show(false);
         shown=false;
         player.removeCallbacks(hide);
         toolbar.setVisibility(View.GONE);
@@ -115,7 +123,7 @@ final class PlayerChrome {
         if(p==null)return false;
         boolean ok=key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER;
         boolean left=key==KeyEvent.KEYCODE_DPAD_LEFT, right=key==KeyEvent.KEYCODE_DPAD_RIGHT;
-        boolean hidden=fullscreen?!shown:!player.isControllerFullyVisible();
+        boolean hidden=controls!=null?!controls.visible():fullscreen?!shown:!player.isControllerFullyVisible();
         if(hidden && (left||right)){
             if(p.isCurrentMediaItemSeekable()){
                 if(left)p.seekBack();else p.seekForward();
@@ -123,7 +131,7 @@ final class PlayerChrome {
             return true;
         }
         if(hidden && (ok||key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN)){
-            if(fullscreen)reveal();else {player.showController();player.post(focusPlay);}
+            if(fullscreen)reveal();else {if(controls==null)player.showController();player.post(focusPlay);}
             consumed=key;
             return true;
         }
@@ -139,10 +147,11 @@ final class PlayerChrome {
             }
             return true;
         }
-        if(fullscreen && !shown){
+        if(controls!=null || (fullscreen && !shown)){
             switch(key){
                 case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
                     if(event.getRepeatCount()==0){
+                        if(controls!=null&&key==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE){controls.toggle();return true;}
                         if(key==KeyEvent.KEYCODE_MEDIA_PAUSE || (key==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && p.getPlayWhenReady()))p.pause();
                         else {if(p.getPlaybackState()==androidx.media3.common.Player.STATE_ENDED)p.seekToDefaultPosition();p.play();}
                     }
@@ -159,5 +168,5 @@ final class PlayerChrome {
     void motion(MotionEvent e){
         if(e.getActionMasked()==MotionEvent.ACTION_HOVER_MOVE||e.getActionMasked()==MotionEvent.ACTION_DOWN)reveal();
     }
-    void close(){player.removeCallbacks(focusPlay);player.removeCallbacks(hide);}
+    void close(){if(controls!=null)controls.close();player.removeCallbacks(focusPlay);player.removeCallbacks(hide);}
 }

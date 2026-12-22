@@ -87,7 +87,8 @@ public class PlayerActivity extends AppCompatActivity {
         FontManager.apply(this, findViewById(android.R.id.content));
         playerView = findViewById(R.id.playerView);
         TextView title = findViewById(R.id.playerTitle);
-        title.setText(getIntent().getStringExtra(EXTRA_TITLE));
+        String displayTitle=getIntent().getStringExtra(EXTRA_TITLE);
+        title.setText(displayTitle!=null?displayTitle:Uri.parse(mediaUrl).getHost());
         findViewById(R.id.playerStop).setOnClickListener(v->{player.pause();finish();});
         findViewById(R.id.playerBack).setOnClickListener(v -> finish());
         findViewById(R.id.playerSubtitle).setOnClickListener(v -> {try{subtitlePicker.launch(new String[]{"*/*"});}catch(android.content.ActivityNotFoundException | SecurityException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}});
@@ -144,8 +145,8 @@ public class PlayerActivity extends AppCompatActivity {
                 .setMediaSourceFactory(new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSource))
                 .build();
         playerView.setPlayer(player);
-        playerView.setUseController(true);
-        playerView.setControllerAutoShow(true);
+        playerView.setUseController(false);
+        playerView.setControllerAutoShow(false);
         player.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         player.setHandleAudioBecomingNoisy(true);
         player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener(){
@@ -163,6 +164,7 @@ public class PlayerActivity extends AppCompatActivity {
                 String next=item.localConfiguration.uri.toString();
                 if(!next.equals(mediaUrl)){
                     if(reason==Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)savePosition(0);
+                    playerView.render(java.util.Collections.emptyList());
                     mediaUrl=next;mediaMime=null;
                     subtitleOriginal=null;externalSubtitles.clear();subtitleOffsetMs=0;
                     subtitleGeneration++;
@@ -175,6 +177,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             @Override public void onRenderedFirstFrame(){if(firstFrameMs<0)firstFrameMs=android.os.SystemClock.elapsedRealtime()-prepareAt;}
             @Override public void onPlaybackStateChanged(int state){
+                if(state==Player.STATE_ENDED&&chrome!=null)chrome.reveal();
                 long now=android.os.SystemClock.elapsedRealtime();
                 if(state==Player.STATE_BUFFERING&&firstFrameMs>=0&&player.getPlayWhenReady()&&rebufferAt==0){rebufferAt=now;rebufferCount++;}
                 else if(state!=Player.STATE_BUFFERING&&rebufferAt!=0){rebufferMs+=now-rebufferAt;rebufferAt=0;}

@@ -7,3 +7,6 @@ Favorites, last ten visits, normal tab URLs, IPTV sources and media resume posit
 Private browsing requires WebView multi-profile support; otherwise it is unavailable. Private tabs do not enter history or tab restoration. Saving a private favorite requires confirmation. Closing private tabs requests data cleanup. Disk erasure is not instantaneous or guaranteed secure deletion. WebView private data may temporarily survive an abnormal process exit until cleanup on next launch. Private playback does not store resume positions.
 
 Voice recognition uses a system-provided recognizer. File access is through user-selected documents or storage that Android grants to the app. Native playback sends site-provided headers, but cookie/authentication headers are scoped to the initial stream origin.
+
+
+Site display preferences, station bookmarks and the last 20 station identifiers are saved locally. Opening a playlist may load logos from third parties. Requesting the guide contacts its XMLTV provider. The Xtream login form sends credentials to the selected HTTPS provider to request its M3U list, without adding the credential URL to saved sources. URLs added manually may include tokens and are included in exported backups.

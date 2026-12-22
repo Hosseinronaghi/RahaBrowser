@@ -14,7 +14,7 @@
         app:show_buffering="always"
         app:show_subtitle_button="true"
         app:surface_type="surface_view"
-        app:animation_enabled="false" app:use_controller="true" />
+        app:animation_enabled="false" app:use_controller="false" />
 
     <LinearLayout
         android:id="@+id/playerToolbar"
@@ -30,5 +30,19 @@
         <ImageButton android:id="@+id/playerStop" style="@style/ToolbarIconButton" android:src="@drawable/ic_stop_playback" android:contentDescription="@string/stop_playback"/>
         <ImageButton android:id="@+id/playerFullscreen" style="@style/ToolbarIconButton" android:src="@drawable/ic_expand_video" android:contentDescription="@string/fullscreen"/>
         <ImageButton android:id="@+id/playerSettings" style="@style/ToolbarIconButton" android:src="@drawable/ic_settings" android:contentDescription="@string/player_settings"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/transport" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:paddingHorizontal="24dp" android:paddingBottom="10dp" android:paddingTop="16dp" android:background="@drawable/video_shade" android:layoutDirection="ltr">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="42dp" android:gravity="center" android:orientation="horizontal">
+            <TextView android:id="@+id/elapsed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="15sp"/>
+            <SeekBar android:id="@+id/positionBar" android:layout_width="0dp" android:layout_weight="1" android:layout_height="42dp" android:max="10000" android:progressTint="#48E5CC" android:thumbTint="#FFFFFF" android:contentDescription="@string/video_toggle"/>
+            <TextView android:id="@+id/remaining" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="15sp"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="horizontal">
+        <ImageButton android:id="@+id/raha_prev" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginHorizontal="7dp" android:background="@drawable/transport_button" android:src="@drawable/raha_prev" android:contentDescription="@string/video_prev"/>
+        <ImageButton android:id="@+id/raha_rew" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginHorizontal="7dp" android:background="@drawable/transport_button" android:src="@drawable/raha_rew" android:contentDescription="@string/jump_back"/>
+        <ImageButton android:id="@+id/raha_play" android:layout_width="54dp" android:layout_height="54dp" android:layout_marginHorizontal="7dp" android:background="@drawable/transport_button" android:src="@drawable/raha_play" android:contentDescription="@string/video_toggle"/>
+        <ImageButton android:id="@+id/raha_fwd" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginHorizontal="7dp" android:background="@drawable/transport_button" android:src="@drawable/raha_fwd" android:contentDescription="@string/jump_ahead"/>
+        <ImageButton android:id="@+id/raha_next" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginHorizontal="7dp" android:background="@drawable/transport_button" android:src="@drawable/raha_next" android:contentDescription="@string/video_next"/>
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>
