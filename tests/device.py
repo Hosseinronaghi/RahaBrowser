@@ -1,5 +1,5 @@
 """Exercise the minified APK on an ephemeral Android emulator."""
-import subprocess, time, threading, wave, http.server, tempfile, os
+import re, subprocess, time, threading, wave, http.server, tempfile, os
 import xml.etree.ElementTree as ET
 
 pkg = "com.raha.browser.tv.qa"
@@ -7,7 +7,7 @@ def adb(*args):
     return subprocess.check_output(["adb",*args],text=True,timeout=30)
 def check(name, focused=False):
     for _ in range(6):
-        time.sleep(1)
+        time.sleep(.15)
         try:
             adb("shell","uiautomator","dump","/sdcard/raha.xml")
             root=ET.fromstring(adb("exec-out","cat","/sdcard/raha.xml"))
@@ -17,7 +17,7 @@ def check(name, focused=False):
                 return
         except (ET.ParseError,subprocess.CalledProcessError):
             pass
-    print(adb("shell","dumpsys","window","windows")[:700])
+    print(adb("exec-out","cat","/sdcard/raha.xml")[:1400])
     print(adb("logcat","-b","crash","-d")[-2500:])
     raise AssertionError(name)
 with tempfile.TemporaryDirectory() as folder:
@@ -33,8 +33,22 @@ with tempfile.TemporaryDirectory() as folder:
     check("addressBar")
     adb("shell","am","start","-W","-n",component,"-a","android.intent.action.VIEW","-d","http://127.0.0.1:8910/audio.wav")
     time.sleep(3)
+    print([x for x in adb("shell","dumpsys","window").splitlines() if "mCurrentFocus" in x])
     adb("shell","input","keyevent","23")
-    check("raha_play",True)
+    # Capture the focused native view immediately; UIAutomator waits for an idle accessibility tree,
+    # which the playing time counter and auto-hide timer can prevent.
+    for _ in range(3):
+        top=adb("shell","dumpsys","activity","top")
+        rows=[l.strip() for l in top.splitlines() if "id/raha_play" in l]
+        if any(re.search(r" V[^ ]+ [.R]F",x) for x in rows):break
+        time.sleep(.08)
+    print("Play focus",rows)
+    if not any(re.search(r" V[^ ]+ [.R]F",x) for x in rows):
+        print([x for x in top.splitlines() if "mCurrentFocus" in x or "id/raha_" in x or "ACTIVITY " in x][-20:])
+        adb("shell","input","keyevent","4")
+        adb("shell","input","keyevent","23")
+        check("raha_play",True)
+    print("Verified raha_play focus")
     adb("shell","input","keyevent","23")
     adb("shell","input","keyevent","86")
     check("addressBar")

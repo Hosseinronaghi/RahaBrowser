@@ -23,7 +23,10 @@ final class PlayerChrome {
     private void focusPrimary(){
         if(suspended || (fullscreen && !shown))return;
         View play=controls!=null?controls.play:player.findViewById(androidx.media3.ui.R.id.exo_play_pause);
-        if(play!=null && play.isShown() && play.isEnabled())play.requestFocus();
+        if(play!=null && play.isShown() && play.isEnabled()){
+            play.setFocusableInTouchMode(true);
+            play.requestFocus();
+        }
     }
     boolean dismissControls(){
         if(!fullscreen || !shown)return false;
@@ -90,7 +93,7 @@ final class PlayerChrome {
         player.setControllerShowTimeoutMs(0);
         if(controls==null)player.showController();
         player.removeCallbacks(hide);
-        if(opening)player.post(focusPlay);
+        if(opening){focusPrimary();player.post(focusPlay);}
         if(timeout>0)player.postDelayed(hide,timeout);
     }
     private void hideControls(){
