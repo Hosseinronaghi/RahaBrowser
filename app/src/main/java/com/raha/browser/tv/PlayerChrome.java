@@ -78,6 +78,7 @@ final class PlayerChrome {
         suspended=value;
         player.removeCallbacks(hide);
         if(!value&&fullscreen&&shown)reveal();
+        if(!value&&controls!=null&&controls.visible())player.post(focusPlay);
     }
     void reveal(){
         if(!fullscreen||suspended)return;

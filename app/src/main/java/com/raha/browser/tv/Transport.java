@@ -58,6 +58,9 @@ final class Transport implements Player.Listener {
         if(!visible)dragging=false;
         refresh();
     }
+    void returnFocus(){
+        if(visible())play.requestFocus();
+    }
     boolean visible(){return root.getVisibility()==View.VISIBLE;}
     boolean dragging(){return dragging;}
     @Override public void onEvents(Player p,Player.Events e){refresh();}
@@ -68,6 +71,10 @@ final class Transport implements Player.Listener {
         play.setImageResource(playing?R.drawable.raha_pause:R.drawable.raha_play);
         long duration=player.getDuration(),pos=player.getCurrentPosition();
         boolean canSeek=duration>0&&player.isCurrentMediaItemSeekable();
+        boolean reset=(prev.hasFocus()&&!player.hasPreviousMediaItem())||
+            (next.hasFocus()&&!player.hasNextMediaItem())||
+            (!canSeek&&(rew.hasFocus()||fwd.hasFocus()||bar.hasFocus()));
+        if(reset)returnFocus();
         prev.setVisibility(player.hasPreviousMediaItem()?View.VISIBLE:View.GONE);
         next.setVisibility(player.hasNextMediaItem()?View.VISIBLE:View.GONE);
         rew.setVisibility(canSeek?View.VISIBLE:View.GONE);

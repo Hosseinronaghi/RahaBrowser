@@ -164,6 +164,7 @@ public class PlayerActivity extends AppCompatActivity {
                 String next=item.localConfiguration.uri.toString();
                 if(!next.equals(mediaUrl)){
                     if(reason==Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)savePosition(0);
+                    playerView.render(java.util.Collections.emptyList());
                     mediaUrl=next;mediaMime=null;
                     subtitleOriginal=null;externalSubtitles.clear();subtitleOffsetMs=0;
                     subtitleGeneration++;
@@ -176,6 +177,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             @Override public void onRenderedFirstFrame(){if(firstFrameMs<0)firstFrameMs=android.os.SystemClock.elapsedRealtime()-prepareAt;}
             @Override public void onPlaybackStateChanged(int state){
+                if(state==Player.STATE_ENDED&&chrome!=null)chrome.reveal();
                 long now=android.os.SystemClock.elapsedRealtime();
                 if(state==Player.STATE_BUFFERING&&firstFrameMs>=0&&player.getPlayWhenReady()&&rebufferAt==0){rebufferAt=now;rebufferCount++;}
                 else if(state!=Player.STATE_BUFFERING&&rebufferAt!=0){rebufferMs+=now-rebufferAt;rebufferAt=0;}

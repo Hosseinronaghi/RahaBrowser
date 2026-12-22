@@ -217,7 +217,7 @@ jobs:
           esac
           test "$id" = "$expected_id"
           version_code="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/.*versionCode='\([0-9]*\)'.*/\1/p")"
-          test "$version_code" -gt 20
+          test "$version_code" -eq 24
           if [[ "$RAHA_SIGNING_MODE" != qa ]]; then
             actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release-files/SIGNATURE.txt)"
             test "${actual,,}" = "$RAHA_EXPECTED_SIGNER"
@@ -256,7 +256,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sudo chown "$(id -un)" /dev/kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-33;google_apis;x86_64"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n raha -k "system-images;android-33;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -avd raha -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -skin 1280x720 > /tmp/avd.log 2>&1 &

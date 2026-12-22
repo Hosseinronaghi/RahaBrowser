@@ -17,6 +17,7 @@ def check(name, focused=False):
                 return
         except (ET.ParseError,subprocess.CalledProcessError):
             pass
+    print(adb("shell","dumpsys","window","windows")[:700])
     print(adb("logcat","-b","crash","-d")[-2500:])
     raise AssertionError(name)
 with tempfile.TemporaryDirectory() as folder:

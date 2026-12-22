@@ -92,7 +92,7 @@ public class IptvActivity extends AppCompatActivity {
         b.setImageResource(active!=null&&favorites.contains(key(active))?R.drawable.ic_star:R.drawable.ic_star_empty);
     }
     private record Playlist(List<Channel> channels,boolean hls,String guide) {}
-    private boolean fullScreen;
+    private boolean fullScreen,retriedLive;
     private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(java.time.Duration.ofSeconds(20)).readTimeout(java.time.Duration.ofSeconds(30)).followSslRedirects(false).build();
     private final ActivityResultLauncher<String[]> filePicker = registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::loadFile);
 
@@ -119,7 +119,15 @@ public class IptvActivity extends AppCompatActivity {
                 return row;
             }
         };
-        sourceAdapter = new ArrayAdapter<>(this, R.layout.tv_list_row, savedSources);
+        sourceAdapter = new ArrayAdapter<String>(this,R.layout.tv_list_row,savedSources){
+            @Override public android.view.View getView(int index,android.view.View recycled,android.view.ViewGroup parent){
+                TextView row=(TextView)super.getView(index,recycled,parent);
+                Uri uri=Uri.parse(getItem(index));
+                row.setText("content".equals(uri.getScheme())?uri.getLastPathSegment():uri.getHost()+"  ·  "+(index+1));
+                row.setTypeface(FontManager.vazirmatn(getContext()));
+                return row;
+            }
+        };
         channelList.setAdapter(channelAdapter);
         playlistList.setAdapter(sourceAdapter);
         readList("stars",favorites);readList("recent",recent);
@@ -131,7 +139,17 @@ public class IptvActivity extends AppCompatActivity {
         player = new ExoPlayer.Builder(this,new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             .setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(8000,25000,1000,2200).setTargetBufferBytes(32*1024*1024).setPrioritizeTimeOverSizeThresholds(false).build()).build();
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setMaxVideoSize(Integer.MAX_VALUE,new AppSettings(this).preferredHeight()>0?new AppSettings(this).preferredHeight():Integer.MAX_VALUE).build());
-        player.addListener(new androidx.media3.common.Player.Listener(){@Override public void onPlayerError(androidx.media3.common.PlaybackException e){Toast.makeText(IptvActivity.this,getString(R.string.playback_failed,e.getErrorCodeName()),Toast.LENGTH_LONG).show();}});
+        player.addListener(new androidx.media3.common.Player.Listener(){
+            @Override public void onPlayerError(androidx.media3.common.PlaybackException e){
+                if(isDestroyed()||isFinishing())return;
+                if(e.errorCode==androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW&&!retriedLive){
+                    retriedLive=true;player.seekToDefaultPosition();player.prepare();return;
+                }
+                new TvDialog(IptvActivity.this).setMessage(getString(R.string.playback_failed,e.getErrorCodeName()))
+                    .setPositiveButton(R.string.retry_play,(d,i)->{player.prepare();player.play();})
+                    .setNegativeButton(android.R.string.cancel,null).show();
+            }
+        });
         player.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         channelsPanel=findViewById(R.id.channelsPanel);
         chrome=new PlayerChrome(this,playerView,findViewById(R.id.iptvToolbar),findViewById(R.id.channelsPanel),new AppSettings(this).number("player_hide",3000));
@@ -221,7 +239,7 @@ public class IptvActivity extends AppCompatActivity {
             Toast.makeText(this,R.string.tv_guide_empty,Toast.LENGTH_LONG).show();return;
         }
         guide.read(guideUrl,station.guideId(),result->runOnUiThread(()->{
-            if(!isFinishing()&&!isDestroyed()&&station==active&&hasWindowFocus())
+            if(!isFinishing()&&!isDestroyed()&&station==active&&getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
                 new TvDialog(this).setTitle(station.name()).setMessage(result.isBlank()?getString(R.string.tv_guide_empty):result)
                     .setPositiveButton(android.R.string.ok,null).show();
         }));
@@ -388,13 +406,18 @@ public class IptvActivity extends AppCompatActivity {
     private void play(Channel channel){play(channel,channel==manifest);}
     private Channel manifest,active;
     private void play(Channel channel,boolean hls) {
+        try{startChannel(channel,hls);}catch(IllegalArgumentException ex){
+            Toast.makeText(this,R.string.invalid_url,Toast.LENGTH_SHORT).show();
+        }
+    }
+    private void startChannel(Channel channel,boolean hls){
         Map<String,String> headers=new HashMap<>(channel.headers());
         String userAgent=headers.remove("User-Agent"); if(userAgent==null||userAgent.isBlank())userAgent=PlayerActivity.DEFAULT_USER_AGENT;
         DefaultDataSource.Factory dataSource=StreamingDataSource.create(this,channel.url(),userAgent,headers);
         DefaultMediaSourceFactory mediaSourceFactory=new DefaultMediaSourceFactory(dataSource);
         MediaItem.Builder item=new MediaItem.Builder().setUri(channel.url());
         String mime=hls?MimeTypes.APPLICATION_M3U8:mimeFor(channel.url()); if(!mime.isBlank())item.setMimeType(mime);
-        player.setMediaSource(mediaSourceFactory.createMediaSource(item.build()));
+        retriedLive=false;player.setMediaSource(mediaSourceFactory.createMediaSource(item.build()));
         player.prepare(); player.play();
         if(!channel.equals(active))last=active;
         active=channel;
@@ -403,6 +426,7 @@ public class IptvActivity extends AppCompatActivity {
         saveList("recent",recent);updateStar();
         nowPlaying.setText(channel.name());
         channelAdapter.notifyDataSetChanged();
+        if(mode==2)filterChannels(query);
     }
 
     private record ParsedUrl(String url, Map<String,String> headers) {}
