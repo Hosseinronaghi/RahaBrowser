@@ -112,7 +112,8 @@ public class MainActivity extends AppCompatActivity {
         bindToolbar();
         updateToolbarModes();
         String initial = getIntent() != null && getIntent().getData() != null ? getIntent().getDataString() : HOME_URL;
-        if (getIntent().getData() != null || !restoreTabs()) createTab(false, safeNavigation(initial) ? initial : HOME_URL);
+        if(!restoreTabs())createTab(false,HOME_URL);
+        if(savedInstanceState==null&&safeNavigation(initial)&&!isHome(initial))loadInput(initial);
     }
 
     private void applySavedTheme() {
@@ -183,8 +184,10 @@ public class MainActivity extends AppCompatActivity {
         }
         web.setWebChromeClient(new WebChromeClient(){
             @Override public void onShowCustomView(View view, CustomViewCallback callback) {
-                if(fullscreenView!=null){callback.onCustomViewHidden();return;}
-                fullscreenView=view; fullscreenCallback=callback; cursor.setVisibility(View.GONE);
+                if(web!=currentWeb()||fullscreenView!=null){callback.onCustomViewHidden();return;}
+                fullscreenView=view; fullscreenCallback=callback;
+                view.setBackgroundColor(android.graphics.Color.BLACK);
+                androidx.core.view.WindowCompat.getInsetsController(getWindow(),view).hide(androidx.core.view.WindowInsetsCompat.Type.systemBars()); cursor.setVisibility(View.GONE);
                 ((FrameLayout)findViewById(R.id.root)).addView(view,new FrameLayout.LayoutParams(-1,-1));
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             }
@@ -253,7 +256,7 @@ public class MainActivity extends AppCompatActivity {
     private void showHome(){WebView w=currentWeb();if(w!=null)w.loadUrl(HOME_URL);}
     private boolean isHome(String u){return u!=null&&(u.equals(HOME_URL)||u.startsWith(HOME_URL+"#")||u.equals(FRIENDLY_HOME));}
 
-    private void loadInput(String input){String v=input==null?"":input.trim();if(v.isEmpty()||v.equals(FRIENDLY_HOME)){showHome();return;}String u;if(v.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*"))u=v;else if(v.contains(".")&&!v.contains(" "))u="https://"+v;else u="https://www.google.com/search?q="+Uri.encode(v);WebView w=currentWeb();if(w!=null&&safeNavigation(u))w.loadUrl(u);}
+    private void loadInput(String input){String v=input==null?"":input.trim();if(v.isEmpty()||v.equals(FRIENDLY_HOME)){showHome();return;}String u;if(v.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*"))u=v;else if(v.contains(".")&&!v.contains(" "))u="https://"+v;else u="https://www.google.com/search?q="+Uri.encode(v);WebView w=currentWeb();if(isPlayableUrl(u)){openPlayer(u,null);return;}if(w!=null&&safeNavigation(u))w.loadUrl(u);}
     private void toggleFavorite(){BrowserTab t=currentTab();if(t==null||isHome(t.url))return;if(t.privateMode){new TvDialog(this).setMessage(R.string.private_favorite_confirm).setPositiveButton(android.R.string.ok,(d,w)->{store.toggleFavorite(t.title,t.url);updateFavoriteIcon();}).setNegativeButton(android.R.string.cancel,null).show();return;}store.toggleFavorite(t.title,t.url);updateFavoriteIcon();}
     private void updateFavoriteIcon(){ImageButton b=findViewById(R.id.favoriteButton);BrowserTab t=currentTab();b.setImageResource(t!=null&&store.isFavorite(t.url)?R.drawable.ic_star:R.drawable.ic_star_empty);b.setAlpha(t!=null&&store.isFavorite(t.url)?1f:.72f);}
     private void setDesktop(boolean desktop){
@@ -443,7 +446,7 @@ public class MainActivity extends AppCompatActivity {
         if(profile!=null)try{androidx.webkit.ProfileStore.getInstance().deleteProfile(profile);}catch(RuntimeException ignored){}
     }
     private void pauseWeb(WebView web){web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v.pause()})",null);web.onPause();}
-    private void hideFullscreen(){if(fullscreenView==null)return;((FrameLayout)findViewById(R.id.root)).removeView(fullscreenView);fullscreenView=null;if(fullscreenCallback!=null)fullscreenCallback.onCustomViewHidden();fullscreenCallback=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
+    private void hideFullscreen(){if(fullscreenView!=null)androidx.core.view.WindowCompat.getInsetsController(getWindow(),fullscreenView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars());if(fullscreenView==null)return;((FrameLayout)findViewById(R.id.root)).removeView(fullscreenView);fullscreenView=null;if(fullscreenCallback!=null)fullscreenCallback.onCustomViewHidden();fullscreenCallback=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     private void persistTabs(){
         JSONArray urls=new JSONArray();
         int active=0;

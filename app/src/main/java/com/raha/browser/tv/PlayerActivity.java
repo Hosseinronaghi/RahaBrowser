@@ -87,7 +87,8 @@ public class PlayerActivity extends AppCompatActivity {
         FontManager.apply(this, findViewById(android.R.id.content));
         playerView = findViewById(R.id.playerView);
         TextView title = findViewById(R.id.playerTitle);
-        title.setText(getIntent().getStringExtra(EXTRA_TITLE));
+        String displayTitle=getIntent().getStringExtra(EXTRA_TITLE);
+        title.setText(displayTitle!=null?displayTitle:Uri.parse(mediaUrl).getHost());
         findViewById(R.id.playerStop).setOnClickListener(v->{player.pause();finish();});
         findViewById(R.id.playerBack).setOnClickListener(v -> finish());
         findViewById(R.id.playerSubtitle).setOnClickListener(v -> {try{subtitlePicker.launch(new String[]{"*/*"});}catch(android.content.ActivityNotFoundException | SecurityException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}});
@@ -144,8 +145,8 @@ public class PlayerActivity extends AppCompatActivity {
                 .setMediaSourceFactory(new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSource))
                 .build();
         playerView.setPlayer(player);
-        playerView.setUseController(true);
-        playerView.setControllerAutoShow(true);
+        playerView.setUseController(false);
+        playerView.setControllerAutoShow(false);
         player.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         player.setHandleAudioBecomingNoisy(true);
         player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener(){

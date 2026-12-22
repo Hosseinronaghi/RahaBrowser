@@ -1,0 +1,40 @@
+"""Exercise the minified APK on an ephemeral Android emulator."""
+import subprocess, time, threading, wave, http.server, tempfile, os
+import xml.etree.ElementTree as ET
+
+pkg = "com.raha.browser.tv.qa"
+def adb(*args):
+    return subprocess.check_output(["adb",*args],text=True,timeout=30)
+def check(name, focused=False):
+    for _ in range(6):
+        time.sleep(1)
+        try:
+            adb("shell","uiautomator","dump","/sdcard/raha.xml")
+            root=ET.fromstring(adb("exec-out","cat","/sdcard/raha.xml"))
+            nodes=[n for n in root.iter() if n.get("resource-id","").endswith("/"+name)]
+            if nodes and (not focused or nodes[0].get("focused")=="true"):
+                print("Verified",name,"focus" if focused else "")
+                return
+        except (ET.ParseError,subprocess.CalledProcessError):
+            pass
+    print(adb("logcat","-b","crash","-d")[-2500:])
+    raise AssertionError(name)
+with tempfile.TemporaryDirectory() as folder:
+    os.chdir(folder)
+    with wave.open("audio.wav","w") as w:
+        w.setparams((1,2,16000,0,"NONE","not compressed"))
+        w.writeframes(bytes(16000*2*90))
+    server=http.server.ThreadingHTTPServer(("127.0.0.1",0),http.server.SimpleHTTPRequestHandler)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    adb("reverse","tcp:8910","tcp:"+str(server.server_port))
+    component=pkg+"/com.raha.browser.tv.MainActivity"
+    adb("shell","am","start","-W","-n",component)
+    check("addressBar")
+    adb("shell","am","start","-W","-n",component,"-a","android.intent.action.VIEW","-d","http://127.0.0.1:8910/audio.wav")
+    time.sleep(3)
+    adb("shell","input","keyevent","23")
+    check("raha_play",True)
+    adb("shell","input","keyevent","23")
+    adb("shell","input","keyevent","86")
+    check("addressBar")
+    assert "FATAL EXCEPTION" not in adb("logcat","-b","crash","-d")

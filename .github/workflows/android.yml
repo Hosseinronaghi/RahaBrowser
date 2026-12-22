@@ -240,3 +240,30 @@ jobs:
         if: always()
         shell: bash
         run: rm -f "$RUNNER_TEMP/raha-release.jks" "$RUNNER_TEMP/raha-signer.der"
+
+  smoke:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    needs: build
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: RahaBrowser-qa
+          path: candidate
+      - name: Boot Android and test the packaged APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-33;google_apis;x86_64"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n raha -k "system-images;android-33;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd raha -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -skin 1280x720 > /tmp/avd.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -30 /tmp/avd.log; exit 1; }
+          adb shell input keyevent 82
+          adb shell wm density 180
+          adb install candidate/RahaBrowser-qa.apk
+          adb install -r candidate/RahaBrowser-qa.apk
+          python tests/device.py
