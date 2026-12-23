@@ -3,7 +3,7 @@ plugins {
 }
 
 val signingMode = System.getenv("RAHA_SIGNING_MODE") ?: "qa"
-require(signingMode in setOf("qa", "official", "rc1-upgrade")) { "Unknown RAHA_SIGNING_MODE" }
+require(signingMode in setOf("qa", "official")) { "Unknown RAHA_SIGNING_MODE" }
 val signingEnabled = signingMode != "qa"
 
 android {
@@ -14,7 +14,7 @@ android {
         applicationId = "com.raha.browser.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
+        versionCode = 26
         versionName = "0.7.0"
 
         vectorDrawables.useSupportLibrary = true
@@ -40,7 +40,7 @@ android {
             initWith(getByName("release"))
             when (signingMode) {
                 "qa" -> { applicationIdSuffix = ".qa"; versionNameSuffix = "-qa" }
-                "rc1-upgrade" -> { applicationIdSuffix = ".preview" }
+
             }
             isDebuggable = false
             isMinifyEnabled = true
