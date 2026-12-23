@@ -9,7 +9,6 @@ on:
         options:
           - qa
           - official
-          - rc1-upgrade
         default: qa
   push:
     branches:
@@ -29,32 +28,13 @@ jobs:
   build:
     name: Validate and build universal APK
     env:
-      TRACK: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[release-rc1] ') && 'rc1-upgrade' || inputs.signing || 'qa' }}
+      TRACK: ${{ inputs.signing || 'qa' }}
     runs-on: ubuntu-24.04
 
     steps:
       - name: Reject signed builds off main
         if: env.TRACK != 'qa' && github.ref != 'refs/heads/main'
         run: exit 1
-
-      - name: Check RC1 signing configuration
-        if: env.TRACK == 'rc1-upgrade' && github.ref == 'refs/heads/main'
-        shell: bash
-        env:
-          RAHA_RC1_KEYSTORE_BASE64: ${{ secrets.RAHA_RC1_KEYSTORE_BASE64 }}
-          RAHA_RC1_KEYSTORE_PASSWORD: ${{ secrets.RAHA_RC1_KEYSTORE_PASSWORD }}
-          RAHA_RC1_KEY_ALIAS: ${{ secrets.RAHA_RC1_KEY_ALIAS }}
-          RAHA_RC1_KEY_PASSWORD: ${{ secrets.RAHA_RC1_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          missing=0
-          for name in RAHA_RC1_KEYSTORE_BASE64 RAHA_RC1_KEYSTORE_PASSWORD RAHA_RC1_KEY_ALIAS RAHA_RC1_KEY_PASSWORD; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "::error::Missing repository secret: $name"
-              missing=1
-            fi
-          done
-          exit "$missing"
 
       - name: Checkout source
         uses: actions/checkout@v5
@@ -161,34 +141,17 @@ jobs:
         shell: bash
         env:
           MODE: ${{ env.TRACK }}
-          EXPECTED_OFFICIAL: ${{ vars.RAHA_SIGNER_SHA256 }}
+          EXPECTED_OFFICIAL: efcad89f38e343d4a830508dffe18107b6cb3f3e289c7550cbd0f6b3f98c1df7
           OFFICIAL_STORE: ${{ env.TRACK == 'official' && secrets.RAHA_KEYSTORE_BASE64 }}
           OFFICIAL_STORE_PASS: ${{ env.TRACK == 'official' && secrets.RAHA_KEYSTORE_PASSWORD }}
           OFFICIAL_ALIAS: ${{ env.TRACK == 'official' && secrets.RAHA_KEY_ALIAS }}
           OFFICIAL_KEY_PASS: ${{ env.TRACK == 'official' && secrets.RAHA_KEY_PASSWORD }}
-          RC1_STORE: ${{ env.TRACK == 'rc1-upgrade' && secrets.RAHA_RC1_KEYSTORE_BASE64 }}
-          RC1_STORE_PASS: ${{ env.TRACK == 'rc1-upgrade' && secrets.RAHA_RC1_KEYSTORE_PASSWORD }}
-          RC1_ALIAS: ${{ env.TRACK == 'rc1-upgrade' && secrets.RAHA_RC1_KEY_ALIAS }}
-          RC1_KEY_PASS: ${{ env.TRACK == 'rc1-upgrade' && secrets.RAHA_RC1_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == refs/heads/main && ( "$GITHUB_EVENT_NAME" == workflow_dispatch || ( "$GITHUB_EVENT_NAME" == push && "$MODE" == rc1-upgrade ) ) ]] || {
-            echo "Signed APKs require an explicit release on main."
-            exit 1
-          }
-          case "$MODE" in
-            official)
-              store="$OFFICIAL_STORE"; store_pass="$OFFICIAL_STORE_PASS"
-              alias="$OFFICIAL_ALIAS"; key_pass="$OFFICIAL_KEY_PASS"
-              expected="${EXPECTED_OFFICIAL,,}"
-              ;;
-            rc1-upgrade)
-              store="$RC1_STORE"; store_pass="$RC1_STORE_PASS"
-              alias="$RC1_ALIAS"; key_pass="$RC1_KEY_PASS"
-              expected="7294cb62633dd9dbc17fca6ab1251d0bf5f4550f352101d489a699e688dfe558"
-              ;;
-            *) exit 1 ;;
-          esac
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch && "$MODE" == official ]]
+          store="$OFFICIAL_STORE"; store_pass="$OFFICIAL_STORE_PASS"
+          alias="$OFFICIAL_ALIAS"; key_pass="$OFFICIAL_KEY_PASS"
+          expected="$EXPECTED_OFFICIAL"
           [[ -n "$store" && -n "$store_pass" && -n "$alias" && -n "$key_pass" && "$expected" =~ ^[a-f0-9]{64}$ ]] || {
             echo "Missing keystore, credentials, or expected signer fingerprint for $MODE."
             exit 1
@@ -222,6 +185,19 @@ jobs:
           set -euo pipefail
           gradle --no-daemon --stacktrace             -PrahaBundleBuild=true             :app:bundleRelease
 
+      - name: Build unsigned release for offline signing
+        if: github.event_name == 'pull_request'
+        run: |
+          gradle --no-daemon :app:assembleRelease
+          mkdir offline
+          cp app/build/outputs/apk/release/*-unsigned.apk offline/RahaBrowser-unsigned.apk
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" offline/
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request'
+        with:
+          name: offline-signing-input
+          path: offline/*
+          retention-days: 5
       - name: Collect and inspect outputs
         shell: bash
         run: |
@@ -237,13 +213,13 @@ jobs:
           id="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/^package: name='\([^']*\)'.*/\1/p")"
           case "$RAHA_SIGNING_MODE" in
             official) expected_id=com.raha.browser.tv; name=RahaBrowser-release.apk ;;
-            rc1-upgrade) expected_id=com.raha.browser.tv.preview; name=RahaBrowser-rc1-upgrade.apk ;;
+
             qa) expected_id=com.raha.browser.tv.qa; name=RahaBrowser-qa.apk ;;
             *) exit 1 ;;
           esac
           test "$id" = "$expected_id"
           version_code="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/.*versionCode='\([0-9]*\)'.*/\1/p")"
-          test "$version_code" -gt 19
+          test "$version_code" -ge 26
           test "$TRACK" = "$RAHA_SIGNING_MODE"
           if [[ "$RAHA_SIGNING_MODE" != qa ]]; then
             actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release-files/SIGNATURE.txt)"
