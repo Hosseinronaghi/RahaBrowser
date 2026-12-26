@@ -157,4 +157,10 @@
 <string name="tv_link">XMLTV guide URL</string>
     <string name="sleep_timer">Sleep timer</string>
     <string name="original_pixels">Original size</string>
+    <string name="sort_by">Sort</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_reverse">Reverse name</string>
+    <string name="sort_type">Media type</string>
+    <string name="slideshow">Slideshow</string>
+    <string name="pause_slides">Pause slideshow</string>
 </resources>

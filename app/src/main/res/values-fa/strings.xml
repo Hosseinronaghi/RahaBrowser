@@ -157,4 +157,10 @@
 <string name="tv_link">آدرس راهنمای XMLTV</string>
     <string name="sleep_timer">تایمر توقف پخش</string>
     <string name="original_pixels">اندازهٔ اصلی</string>
+    <string name="sort_by">مرتب‌سازی</string>
+    <string name="sort_name">نام</string>
+    <string name="sort_reverse">نام معکوس</string>
+    <string name="sort_type">نوع رسانه</string>
+    <string name="slideshow">نمایش اسلایدی</string>
+    <string name="pause_slides">مکث اسلایدها</string>
 </resources>

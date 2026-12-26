@@ -180,6 +180,15 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 var titles=getIntent().getStringArrayListExtra("local_titles");
                 int index=player.getCurrentMediaItemIndex();
+                var captions=getIntent().getStringArrayListExtra("sidecars");
+                if(captions!=null&&index>=0&&index<captions.size()&&!captions.get(index).isEmpty()
+                        &&item.localConfiguration.subtitleConfigurations.isEmpty()){
+                    int token=subtitleGeneration;
+                    playerView.post(()->{
+                        if(!isDestroyed()&&!isFinishing()&&token==subtitleGeneration&&player.getCurrentMediaItemIndex()==index)
+                            attachSubtitle(Uri.parse(captions.get(index)));
+                    });
+                }
                 if(titles!=null && index>=0 && index<titles.size())((TextView)findViewById(R.id.playerTitle)).setText(titles.get(index));
                 if(chrome!=null)chrome.updateQueue();
             }
@@ -246,7 +255,7 @@ public class PlayerActivity extends AppCompatActivity {
         if(resumeAfterPicker)player.play();
         resumeAfterPicker=false;
         if (uri == null) return;
-        try { getContentResolver().takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
+        
         int generation=++subtitleGeneration;
         String mime=null;try{mime=getContentResolver().getType(uri);}catch(RuntimeException ignored){}
         String name=uri.toString();
@@ -428,17 +437,50 @@ public class PlayerActivity extends AppCompatActivity {
                 +(f.frameRate>0?" / "+Math.round(f.frameRate)+" fps":"")+(f.bitrate>0?" / "+(f.bitrate/1000)+" kbps":"");
         new TvDialog(this).setTitle(R.string.playback_info).setMessage(info).setPositiveButton(android.R.string.ok,null).show();
     }
+    private ArrayList<String> photos;
+    private int photoIndex,photoGeneration;
+    private boolean slideshow;
+    private ImageView image;
+    private final Runnable advance=()->stepImage(1);
+    private void stepImage(int delta){
+        timer.removeCallbacks(advance);
+        photoIndex=Math.floorMod(photoIndex+delta,photos.size());
+        decodeImage(photos.get(photoIndex));
+        if(slideshow)timer.postDelayed(advance,5000);
+    }
     private void showImage(String url) {
         android.widget.FrameLayout frame=new android.widget.FrameLayout(this);frame.setBackgroundColor(Color.BLACK);
-        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);frame.addView(image,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);frame.addView(image,new android.widget.FrameLayout.LayoutParams(-1,-1));
         android.widget.Button back=new android.widget.Button(this);back.setText(R.string.back);back.setOnClickListener(v->finish());frame.addView(back,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.START));setContentView(frame);
+        photos=getIntent().getStringArrayListExtra("photos");
+        photoIndex=getIntent().getIntExtra("photo",0);
+        if(photos==null||photos.isEmpty())photos=new ArrayList<>(List.of(url));
+        if(photos.size()>1){
+            android.widget.LinearLayout controls=new android.widget.LinearLayout(this);
+            controls.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_LTR);
+            for(int delta=-1;delta<=1;delta++){
+                int step=delta;
+                android.widget.Button b=new android.widget.Button(this);
+                b.setText(step==0?R.string.slideshow:step<0?R.string.video_prev:R.string.video_next);
+                b.setOnClickListener(v->{
+                    if(step==0){slideshow=!slideshow;b.setText(slideshow?R.string.pause_slides:R.string.slideshow);}
+                    stepImage(step);
+                });controls.addView(b);
+            }
+            frame.addView(controls,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL));
+        }
+        FontManager.apply(this,frame);
+        decodeImage(url);
+    }
+    private void decodeImage(String url){
+        int generation=++photoGeneration;
         subtitleWorker.execute(()->{
             try{
-                Uri uri=Uri.parse(url);android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;
+                if(generation!=photoGeneration)return;Uri uri=Uri.parse(url);android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;
                 try(java.io.InputStream in=getContentResolver().openInputStream(uri)){android.graphics.BitmapFactory.decodeStream(in,null,options);}
                 options.inSampleSize=1;while(options.outWidth/options.inSampleSize>1920||options.outHeight/options.inSampleSize>1080)options.inSampleSize*=2;options.inJustDecodeBounds=false;
                 android.graphics.Bitmap bitmap;try(java.io.InputStream in=getContentResolver().openInputStream(uri)){bitmap=android.graphics.BitmapFactory.decodeStream(in,null,options);}
-                runOnUiThread(()->{if(!isDestroyed())image.setImageBitmap(bitmap);else if(bitmap!=null)bitmap.recycle();});
+                runOnUiThread(()->{if(!isDestroyed()&&generation==photoGeneration){image.setImageBitmap(bitmap);if(bitmap==null)Toast.makeText(this,R.string.no_media,Toast.LENGTH_SHORT).show();}else if(bitmap!=null)bitmap.recycle();});
             }catch(Exception e){runOnUiThread(()->Toast.makeText(this,R.string.no_media,Toast.LENGTH_SHORT).show());}
         });
     }
@@ -492,12 +534,13 @@ public class PlayerActivity extends AppCompatActivity {
     static String headersToJson(Map<String,String> headers) { return new JSONObject(headers == null ? Map.of() : headers).toString(); }
 
 
+    @Override protected void onStart(){super.onStart();if(slideshow)timer.postDelayed(advance,5000);}
     private void savePosition(long position){
         if(prefs.flag("player_resume",true)&&!getIntent().getBooleanExtra("private",false))
             new MediaHistory(this).save(mediaUrl,((TextView)findViewById(R.id.playerTitle)).getText().toString(),position,player.getDuration());
     }
     @Override protected void onStop(){
-        super.onStop();
+        super.onStop();timer.removeCallbacks(advance);
         if(player!=null){
             if(!player.isCurrentMediaItemLive()&&player.isCurrentMediaItemSeekable()&&!player.getCurrentTimeline().isEmpty()&&player.getPlayerError()==null)
                 savePosition(player.getPlaybackState()==Player.STATE_ENDED?0:player.getCurrentPosition());
