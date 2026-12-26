@@ -140,7 +140,7 @@ final class PlayerChrome {
             if(ok){
                 if(controls!=null)controls.toggle();
                 else if(p.getPlayWhenReady())p.pause();
-                else {if(p.getPlaybackState()==Player.STATE_ENDED)p.seekToDefaultPosition();p.play();}
+                else {if(p.getPlaybackState()==androidx.media3.common.Player.STATE_ENDED)p.seekToDefaultPosition();p.play();}
             }
             if(fullscreen)reveal();else {if(controls==null)player.showController();player.post(focusPlay);}
             if(controls!=null&&key==KeyEvent.KEYCODE_DPAD_UP)player.post(()->toolbar.findViewById(R.id.playerSettings).requestFocus());

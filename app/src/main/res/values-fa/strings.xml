@@ -180,4 +180,11 @@
     <string name="check_updates">بررسی نسخهٔ جدید</string>
     <string name="open_release">تغییرات نسخه</string>
     <string name="check_failed">اطلاعات انتشار در دسترس نیست</string>
+    <string name="verify_apk">بررسی فایل به‌روزرسانی</string>
+    <string name="valid_update">شناسه و گواهی یکسان و شمارهٔ ساخت بالاتر است. اندروید هنگام نصب کل فایل را بررسی می‌کند.</string>
+    <string name="invalid_update">سازگاری به‌روزرسانی تأیید نشد</string>
+    <string name="create_pin">رمز شروع برنامه (۴ تا ۸ رقم)</string>
+    <string name="enter_pin">رمز را وارد کنید</string>
+    <string name="remove_pin">حذف رمز شروع برنامه</string>
+    <string name="bad_pin">رمز را بررسی کنید و سه ثانیه بعد دوباره تلاش کنید</string>
 </resources>

@@ -180,4 +180,11 @@
     <string name="check_updates">Check for updates</string>
     <string name="open_release">Release notes</string>
     <string name="check_failed">Release information unavailable</string>
+    <string name="verify_apk">Check a downloaded APK</string>
+    <string name="valid_update">Package and signer match. The build is newer. Android verifies the full file at installation.</string>
+    <string name="invalid_update">Could not confirm an upgrade for this app</string>
+    <string name="create_pin">Set startup PIN (4–8 digits)</string>
+    <string name="enter_pin">Enter PIN</string>
+    <string name="remove_pin">Remove startup PIN</string>
+    <string name="bad_pin">Check PIN and retry in 3 seconds</string>
 </resources>

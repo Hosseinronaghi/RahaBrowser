@@ -69,6 +69,7 @@ public class MainActivity extends AppCompatActivity {
     private androidx.webkit.WebViewAssetLoader assets;
     private final java.util.Map<WebView,String> privateProfiles = new java.util.IdentityHashMap<>();
     private PhoneLink link;
+    private boolean locked;
     private boolean immersive;
     private void immersive(boolean enabled){
         immersive=enabled;
@@ -125,8 +126,14 @@ public class MainActivity extends AppCompatActivity {
         updateToolbarModes();
         String initial = getIntent() != null && getIntent().getData() != null ? getIntent().getDataString() : HOME_URL;
         recreating=savedInstanceState!=null;
-        if(!restoreTabs())createTab(false,HOME_URL);
-        if(savedInstanceState==null&&safeNavigation(initial)&&!isHome(initial))loadInput(initial);
+        Runnable start=()->{
+            locked=false;
+            if(!restoreTabs())createTab(false,HOME_URL);
+            if(savedInstanceState==null&&safeNavigation(initial)&&!isHome(initial))loadInput(initial);
+        };
+        FamilyLock gate=new FamilyLock(this);
+        if(gate.enabled()){locked=true;gate.prompt(false,start,this::finish);}
+        else start.run();
     }
 
     private void applySavedTheme() {
@@ -191,7 +198,7 @@ public class MainActivity extends AppCompatActivity {
             WebViewCompat.setProfile(web, profile);
             privateProfiles.put(web, profile);
         }
-        web.setBackgroundColor(Color.TRANSPARENT); web.setFocusable(true); web.setFocusableInTouchMode(true); 
+        web.setBackgroundColor(Color.TRANSPARENT); web.setFocusable(true); web.setFocusableInTouchMode(true);
         web.setOnTouchListener((v,event)->{ if ((event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE || event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) cursor.setVisibility(View.GONE); return false; });
         WebSettings ws=web.getSettings(); ws.setJavaScriptEnabled(true); ws.setDomStorageEnabled(true); ws.setDatabaseEnabled(true); ws.setMediaPlaybackRequiresUserGesture(false); ws.setAllowFileAccess(false); ws.setAllowContentAccess(false); ws.setAllowFileAccessFromFileURLs(false); ws.setAllowUniversalAccessFromFileURLs(false); ws.setBuiltInZoomControls(true); ws.setDisplayZoomControls(false); ws.setSupportMultipleWindows(true); ws.setJavaScriptCanOpenWindowsAutomatically(false); ws.setUseWideViewPort(true); ws.setLoadWithOverviewMode(true); ws.setTextZoom(settings.desktop()?90:100); ws.setUserAgentString(settings.desktop()?DESKTOP_UA:MOBILE_UA); ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); ws.setCacheMode(privateMode?WebSettings.LOAD_NO_CACHE:WebSettings.LOAD_DEFAULT); ws.setSaveFormData(!privateMode);
         cookieManager(web).setAcceptCookie(true); cookieManager(web).setAcceptThirdPartyCookies(web,!privateMode);
@@ -368,7 +375,7 @@ public class MainActivity extends AppCompatActivity {
     private void togglePrivateMode(){
         BrowserTab old=currentTab();
         if(old==null)return;
-        String url=old.url==null?HOME_URL:old.url;
+        String url=safeNavigation(old.url)?old.url:HOME_URL;
         boolean target=!old.privateMode;
         if(!target)url=HOME_URL;
         if(target&&!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)){
@@ -444,7 +451,7 @@ public class MainActivity extends AppCompatActivity {
     }
     @Override protected void onPause(){if(link!=null)link.close();persistTabs();for(BrowserTab t:tabs)if(t.webView!=null)pauseWeb(t.webView);super.onPause();}
     @Override protected void onDestroy(){webContainer.removeAllViews();for(BrowserTab t:tabs)if(t.webView!=null)disposeWeb(t.webView);super.onDestroy();}
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getData()!=null)loadInput(intent.getDataString());}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(locked)return;setIntent(intent);if(intent.getData()!=null)loadInput(intent.getDataString());}
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         if(e.getAction()==KeyEvent.ACTION_DOWN){
             if(e.getKeyCode()==KeyEvent.KEYCODE_F11&&fullscreenView==null){if(e.getRepeatCount()==0)immersive(!immersive);return true;}
@@ -538,7 +545,7 @@ public class MainActivity extends AppCompatActivity {
     private void pauseWeb(WebView web){web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v.pause()})",null);web.onPause();}
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
-        if(level<android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)return;
+        if(level<android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW||level==TRIM_MEMORY_UI_HIDDEN)return;
         for(BrowserTab t:tabs){
             if(t==currentTab()||t.privateMode||t.webView==null||!safeNavigation(t.url))continue;
             WebView old=t.webView;
@@ -548,6 +555,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private void hideFullscreen(){if(fullscreenView!=null&&!immersive)androidx.core.view.WindowCompat.getInsetsController(getWindow(),fullscreenView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars());if(fullscreenView==null)return;((FrameLayout)findViewById(R.id.root)).removeView(fullscreenView);fullscreenView=null;if(fullscreenCallback!=null)fullscreenCallback.onCustomViewHidden();fullscreenCallback=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     private void persistTabs(){
+        if(locked)return;
         JSONArray urls=new JSONArray();
         int active=0;
         for(BrowserTab tab:tabs){

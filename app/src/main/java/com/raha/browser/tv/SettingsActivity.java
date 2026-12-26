@@ -32,6 +32,36 @@ public class SettingsActivity extends AppCompatActivity {
     private void runBackup(BackupJob job){backupWorker.execute(()->{try{job.run();backupResult(true);}catch(Exception e){backupResult(false);}});}
     private void backupResult(boolean ok){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){android.widget.Toast.makeText(this,ok?R.string.backup_done:R.string.backup_failed,android.widget.Toast.LENGTH_LONG).show();if(ok)recreate();else refreshLabels();}});}
     @Override protected void onDestroy(){backupWorker.shutdown();super.onDestroy();}
+    private final ActivityResultLauncher<String[]> verifyPicker=registerForActivityResult(
+        new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),uri->{
+            if(uri==null)return;
+            backupWorker.execute(()->{
+                boolean valid=false;
+                java.io.File file=null;
+                try{
+                    file=java.io.File.createTempFile("update-",".apk",getCacheDir());
+                    try(var in=getContentResolver().openInputStream(uri);var out=new java.io.FileOutputStream(file)){
+                        byte[] buf=new byte[16384];int n,total=0;
+                        while((n=in.read(buf))!=-1){
+                            if((total+=n)>32*1024*1024)throw new java.io.IOException();
+                            out.write(buf,0,n);
+                        }
+                    }
+                    var pm=getPackageManager();
+                    int flags=android.os.Build.VERSION.SDK_INT>=28?android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES:android.content.pm.PackageManager.GET_SIGNATURES;
+                    var apk=pm.getPackageArchiveInfo(file.getAbsolutePath(),flags);
+                    var installed=pm.getPackageInfo(getPackageName(),flags);
+                    if(apk!=null&&installed.packageName.equals(apk.packageName)&&apk.versionCode>installed.versionCode){
+                        var a=android.os.Build.VERSION.SDK_INT>=28?apk.signingInfo.getApkContentsSigners():apk.signatures;
+                        var b=android.os.Build.VERSION.SDK_INT>=28?installed.signingInfo.getApkContentsSigners():installed.signatures;
+                        valid=a!=null&&a.length==1&&java.util.Arrays.equals(a,b);
+                    }
+                }catch(Exception ignored){}finally{if(file!=null)file.delete();}
+                int message=valid?R.string.valid_update:R.string.invalid_update;
+                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())new TvDialog(this).setMessage(message)
+                    .setPositiveButton(android.R.string.ok,null).show();});
+            });
+        });
     private void checkUpdate(){
         backupWorker.execute(()->{
             try{
@@ -59,6 +89,14 @@ public class SettingsActivity extends AppCompatActivity {
     private Button themeButton, languageButton, directionButton, voiceLanguageButton, qualityButton;
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState); setContentView(R.layout.activity_settings); FontManager.apply(this, findViewById(android.R.id.content)); settings=new AppSettings(this);
+        findViewById(R.id.verifyApk).setOnClickListener(v->{
+            try{verifyPicker.launch(new String[]{"application/vnd.android.package-archive","application/octet-stream"});}
+            catch(RuntimeException e){android.widget.Toast.makeText(this,R.string.file_picker_unavailable,android.widget.Toast.LENGTH_LONG).show();}
+        });
+        FamilyLock gate=new FamilyLock(this);
+        Button lock=findViewById(R.id.familyLock);
+        Runnable label=()->lock.setText(gate.enabled()?R.string.remove_pin:R.string.create_pin);
+        label.run();lock.setOnClickListener(v->gate.prompt(true,label,()->{}));
         Button updates=findViewById(R.id.checkUpdate);
         updates.setText(getString(R.string.check_updates)+" · "+BuildConfig.VERSION_NAME+" ("+BuildConfig.VERSION_CODE+")");
         updates.setOnClickListener(v->checkUpdate());

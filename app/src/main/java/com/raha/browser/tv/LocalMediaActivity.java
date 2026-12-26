@@ -38,7 +38,7 @@ public class LocalMediaActivity extends AppCompatActivity {
     private TextView status;
     private File currentDirectory;
     private File selectedRoot;
-    private int sort;
+    private volatile int sort;
     private final java.util.Map<String,Uri> subtitles=new java.util.HashMap<>();
     private String stem(String name){
         int dot=name.lastIndexOf('.');
@@ -47,12 +47,11 @@ public class LocalMediaActivity extends AppCompatActivity {
     private boolean subtitle(String name){
         return name!=null&&name.toLowerCase(Locale.ROOT).matches(".*[.](srt|vtt|ttml|ssa|ass)$");
     }
-    private void sortEntries(){
+    private void sortEntries(List<MediaEntry> items){
         Comparator<MediaEntry> byName=(a,b)->EpisodeOrder.compare(a.name(),b.name());
         Comparator<MediaEntry> order=sort==1?byName.reversed():sort==2?
             Comparator.comparing((MediaEntry e)->String.valueOf(e.mime())).thenComparing(byName):byName;
-        entries.sort(Comparator.comparing((MediaEntry e)->!e.directory()).thenComparing(order));
-        refreshList();
+        items.sort(Comparator.comparing((MediaEntry e)->!e.directory()).thenComparing(order));
     }
     private DocumentFile currentDocument;
     private final java.util.Map<String,DocumentFile> documentNodes=new java.util.HashMap<>();
@@ -79,7 +78,14 @@ public class LocalMediaActivity extends AppCompatActivity {
         list.setAdapter(adapter);
         findViewById(R.id.mediaSort).setOnClickListener(v->new TvDialog(this).setTitle(R.string.sort_by)
             .setSingleChoiceItems(new String[]{getString(R.string.sort_name),getString(R.string.sort_reverse),getString(R.string.sort_type)},sort,
-                (d,w)->{sort=w;sortEntries();d.dismiss();}).show());
+                (d,w)->{sort=w;
+                    if(!entries.isEmpty()){
+                        int token=++scanGeneration;
+                        var copy=new ArrayList<>(entries);
+                        scanner.execute(()->{sortEntries(copy);runOnUiThread(()->{
+                            if(token==scanGeneration&&!isDestroyed()){entries.clear();entries.addAll(copy);refreshList();}
+                        });});
+                    }d.dismiss();}).show());
 
         findViewById(R.id.localMediaClose).setOnClickListener(v -> finish());
         findViewById(R.id.localMediaUp).setOnClickListener(v -> goUp());
@@ -194,11 +200,11 @@ public class LocalMediaActivity extends AppCompatActivity {
                     else if(supported(file.getName(),null))found.add(new MediaEntry(file.getName(),Uri.fromFile(file),file,false,guessMime(file.getName())));
                 }
             }catch(SecurityException ignored){}
-            
+            sortEntries(found);
             runOnUiThread(()->{
                 if(isDestroyed()||generation!=scanGeneration)return;
                 entries.addAll(found);subtitles.clear();subtitles.putAll(sidecars);
-                sortEntries();
+                refreshList();
                 if(entries.isEmpty())status.setText(R.string.no_media);
             });
         });
@@ -228,8 +234,8 @@ public class LocalMediaActivity extends AppCompatActivity {
                     found.add(new MediaEntry((directory?"▣ ":"")+(name==null?getString(R.string.unnamed_file):name),child.getUri(),null,directory,mime));nodes.put(child.getUri().toString(),child);
                 }
             }}catch(SecurityException ignored){}
-            
-            runOnUiThread(()->{if(isDestroyed()||generation!=scanGeneration)return;entries.clear();entries.addAll(found);documentNodes.clear();documentNodes.putAll(nodes);subtitles.clear();subtitles.putAll(sidecars);sortEntries();if(entries.isEmpty())status.setText(R.string.no_media);});
+            sortEntries(found);
+            runOnUiThread(()->{if(isDestroyed()||generation!=scanGeneration)return;entries.clear();entries.addAll(found);documentNodes.clear();documentNodes.putAll(nodes);subtitles.clear();subtitles.putAll(sidecars);refreshList();if(entries.isEmpty())status.setText(R.string.no_media);});
         });
     }
 

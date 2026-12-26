@@ -52,7 +52,8 @@ public class PlayerActivity extends AppCompatActivity {
     private PlayerChrome chrome;
     private PlaybackHealth health;
     private final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable sleep=()->{if(player!=null){player.pause();finish();}};
+    private final Runnable sleep=this::stopForSleep;
+    private void stopForSleep(){if(player!=null){player.pause();finish();}}
     private String aspectKey(){
         String host=Uri.parse(mediaUrl).getHost();
         return host!=null&&mediaUrl.startsWith("http")&&!getIntent().getBooleanExtra("private",false)?"aspect:"+host:"player_aspect";
@@ -255,7 +256,7 @@ public class PlayerActivity extends AppCompatActivity {
         if(resumeAfterPicker)player.play();
         resumeAfterPicker=false;
         if (uri == null) return;
-        
+
         int generation=++subtitleGeneration;
         String mime=null;try{mime=getContentResolver().getType(uri);}catch(RuntimeException ignored){}
         String name=uri.toString();
