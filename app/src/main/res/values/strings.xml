@@ -155,4 +155,6 @@
 <string name="tv_pass">Password</string>
 <string name="tv_server">Server (https://…)</string>
 <string name="tv_link">XMLTV guide URL</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="original_pixels">Original size</string>
 </resources>

@@ -7,6 +7,17 @@ import java.util.regex.Pattern;
 /** Shift SRT/WebVTT cue timestamps without changing cue text or identifiers. */
 final class SubtitleTiming {
     private static final Pattern TIMING=Pattern.compile("(?m)^(\\s*)((?:\\d{2,}:)?\\d{2}:\\d{2}[.,]\\d{3})(\\s+-->\\s+)((?:\\d{2,}:)?\\d{2}:\\d{2}[.,]\\d{3})(.*)$");
+    static String decode(byte[] bytes) {
+        var buffer=java.nio.ByteBuffer.wrap(bytes);
+        if(bytes.length>=2&&((bytes[0]==-1&&bytes[1]==-2)||(bytes[0]==-2&&bytes[1]==-1)))
+            return java.nio.charset.StandardCharsets.UTF_16.decode(buffer).toString();
+        try{
+            String text=java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(buffer).toString();
+            return text.startsWith("\ufeff")?text.substring(1):text;
+        }catch(java.nio.charset.CharacterCodingException e){
+            return new String(bytes,java.nio.charset.Charset.forName("windows-1256"));
+        }
+    }
     static String shift(String text,long offsetMs){
         Matcher m=TIMING.matcher(text);StringBuffer out=new StringBuffer();
         while(m.find())m.appendReplacement(out,Matcher.quoteReplacement(m.group(1)+stamp(m.group(2),offsetMs)+m.group(3)+stamp(m.group(4),offsetMs)+m.group(5)));

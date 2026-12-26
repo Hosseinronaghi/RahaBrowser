@@ -33,6 +33,7 @@ final class PlayerChrome {
         hideControls();
         return true;
     }
+    void webNext(Runnable r){if(controls!=null)controls.webNext(r);}
     void start(){
         player.setControllerHideOnTouch(false);
         player.setShowPreviousButton(false);
@@ -126,12 +127,24 @@ final class PlayerChrome {
         boolean hidden=controls!=null?!controls.visible():fullscreen?!shown:!player.isControllerFullyVisible();
         if(hidden && (left||right)){
             if(p.isCurrentMediaItemSeekable()){
-                if(left)p.seekBack();else p.seekForward();
+                int count=event.getRepeatCount();
+                if(count==0||count%4==0){
+                    long step=count>=20?60000:count>=8?30000:10000;
+                    long target=Math.max(0,p.getCurrentPosition()+(left?-step:step));
+                    p.seekTo(p.getDuration()>0?Math.min(target,p.getDuration()):target);
+                }
             }
             return true;
         }
         if(hidden && (ok||key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN)){
+            if(ok){
+                if(controls!=null)controls.toggle();
+                else if(p.getPlayWhenReady())p.pause();
+                else {if(p.getPlaybackState()==Player.STATE_ENDED)p.seekToDefaultPosition();p.play();}
+            }
             if(fullscreen)reveal();else {if(controls==null)player.showController();player.post(focusPlay);}
+            if(controls!=null&&key==KeyEvent.KEYCODE_DPAD_UP)player.post(()->toolbar.findViewById(R.id.playerSettings).requestFocus());
+            if(controls!=null&&key==KeyEvent.KEYCODE_DPAD_DOWN)player.post(()->activity.findViewById(R.id.positionBar).requestFocus());
             consumed=key;
             return true;
         }
@@ -142,7 +155,7 @@ final class PlayerChrome {
         if(key==KeyEvent.KEYCODE_MEDIA_STOP){p.pause();activity.finish();return true;}
         if(key==KeyEvent.KEYCODE_MEDIA_NEXT||key==KeyEvent.KEYCODE_MEDIA_PREVIOUS){
             if(event.getRepeatCount()==0){
-                if(key==KeyEvent.KEYCODE_MEDIA_NEXT && p.hasNextMediaItem())p.seekToNextMediaItem();
+                if(key==KeyEvent.KEYCODE_MEDIA_NEXT && controls!=null)controls.next();else if(key==KeyEvent.KEYCODE_MEDIA_NEXT && p.hasNextMediaItem())p.seekToNextMediaItem();
                 if(key==KeyEvent.KEYCODE_MEDIA_PREVIOUS && p.hasPreviousMediaItem())p.seekToPreviousMediaItem();
             }
             return true;

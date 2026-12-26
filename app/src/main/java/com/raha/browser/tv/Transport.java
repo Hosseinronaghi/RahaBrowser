@@ -30,7 +30,7 @@ final class Transport implements Player.Listener {
         bar=root.findViewById(R.id.positionBar);
         play.setOnClickListener(v->toggle());
         prev.setOnClickListener(v->player.seekToPreviousMediaItem());
-        next.setOnClickListener(v->player.seekToNextMediaItem());
+        next.setOnClickListener(v->next());
         rew.setOnClickListener(v->player.seekBack());
         fwd.setOnClickListener(v->player.seekForward());
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -43,6 +43,12 @@ final class Transport implements Player.Listener {
             }
         });
         player.addListener(this);
+    }
+    private Runnable web;
+    void webNext(Runnable r){web=r;refresh();}
+    void next(){
+        if(player.hasNextMediaItem())player.seekToNextMediaItem();
+        else if(web!=null)web.run();
     }
     private void seek(int i){
         if(player.isCurrentMediaItemSeekable()&&player.getDuration()>0)player.seekTo(player.getDuration()*i/10000);
@@ -72,11 +78,11 @@ final class Transport implements Player.Listener {
         long duration=player.getDuration(),pos=player.getCurrentPosition();
         boolean canSeek=duration>0&&player.isCurrentMediaItemSeekable();
         boolean reset=(prev.hasFocus()&&!player.hasPreviousMediaItem())||
-            (next.hasFocus()&&!player.hasNextMediaItem())||
+            (next.hasFocus()&&web==null&&!player.hasNextMediaItem())||
             (!canSeek&&(rew.hasFocus()||fwd.hasFocus()||bar.hasFocus()));
         if(reset)returnFocus();
         prev.setVisibility(player.hasPreviousMediaItem()?View.VISIBLE:View.GONE);
-        next.setVisibility(player.hasNextMediaItem()?View.VISIBLE:View.GONE);
+        next.setVisibility(web!=null||player.hasNextMediaItem()?View.VISIBLE:View.GONE);
         rew.setVisibility(canSeek?View.VISIBLE:View.GONE);
         fwd.setVisibility(canSeek?View.VISIBLE:View.GONE);
         bar.setEnabled(canSeek);

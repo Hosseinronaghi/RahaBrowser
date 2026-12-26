@@ -87,7 +87,7 @@ final class BrowserBackup {
         return switch(key){
             case "player_hide" -> java.util.Set.of(0,3000,5000,10000).contains(n.intValue());
             case "preferred_height" -> java.util.Set.of(0,720,1080,2160).contains(n.intValue());
-            case "player_aspect" -> d>=0&&d<=5;
+            case "player_aspect" -> d>=0&&d<=6;
             case "subtitle_style" -> d>=0&&d<=2;
             case "subtitle_opacity" -> d>=0&&d<=100;
             case "pointer_speed" -> d>=8&&d<=60;

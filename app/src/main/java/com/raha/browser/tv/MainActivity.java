@@ -349,7 +349,39 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openDetectedMedia(){if(detectedMediaUrl==null||detectedMediaUrl.isBlank()){WebView w=currentWeb();if(w!=null)injectVideoDetector(w);Toast.makeText(this,R.string.no_media_detected,Toast.LENGTH_SHORT).show();return;}openPlayer(detectedMediaUrl,currentTab()==null?null:currentTab().url);}
-    private void openPlayer(String url,String referer){Intent i=new Intent(this,PlayerActivity.class);i.putExtra(PlayerActivity.EXTRA_URL,url);i.putExtra(PlayerActivity.EXTRA_REFERER,referer);i.putExtra(PlayerActivity.EXTRA_USER_AGENT,currentWeb()==null?MOBILE_UA:currentWeb().getSettings().getUserAgentString());i.putExtra(PlayerActivity.EXTRA_MAX_HEIGHT,settings.preferredHeight());i.putExtra("private",currentTab()!=null&&currentTab().privateMode);String c=currentWeb()==null?null:cookieManager(currentWeb()).getCookie(url);if(c!=null)i.putExtra(PlayerActivity.EXTRA_COOKIE,c);for(BrowserTab t:tabs)if(t.webView!=null)pauseWeb(t.webView);startActivity(i);}
+    private static final String NEXT_SCRIPT="""
+        (function(){
+          const link=document.querySelector('a[rel~=next],link[rel~=next],a[data-next-episode],a.next-episode');
+          if(link && link.href){
+            const u=new URL(link.href,location.href);
+            if(u.origin===location.origin&&u.href!==location.href&&/^https?:$/.test(u.protocol))return u.href;
+          }
+          return '';
+        })()
+        """;
+    private String nextEpisode;
+    private long sourceTab;
+    private String sourcePage;
+    private final ActivityResultLauncher<Intent> playback=registerForActivityResult(
+        new ActivityResultContracts.StartActivityForResult(),result->{
+            BrowserTab tab=currentTab();
+            if(result.getResultCode()==RESULT_OK&&result.getData()!=null&&result.getData().getBooleanExtra("next",false)
+                &&tab!=null&&tab.id==sourceTab&&sourcePage!=null&&sourcePage.equals(tab.webView.getUrl())&&safeNavigation(nextEpisode))
+                loadInput(nextEpisode);
+            nextEpisode=null;
+        });
+    private void openPlayer(String url,String referer){
+        WebView web=currentWeb();
+        if(web==null||!safeNavigation(referer)||isHome(referer)){launchPlayer(url,referer,null);return;}
+        web.evaluateJavascript(NEXT_SCRIPT,value->{
+            if(web!=currentWeb()||!referer.equals(web.getUrl())||isFinishing()||isDestroyed())return;
+            String target=null;
+            try{target=new JSONArray("["+value+"]").optString(0);}catch(Exception ignored){}
+            launchPlayer(url,referer,safeNavigation(target)?target:null);
+        });
+    }
+    private void launchPlayer(String url,String referer,String next){
+        nextEpisode=next;sourcePage=referer;sourceTab=currentTab().id;Intent i=new Intent(this,PlayerActivity.class);i.putExtra(PlayerActivity.EXTRA_URL,url);i.putExtra(PlayerActivity.EXTRA_REFERER,referer);i.putExtra(PlayerActivity.EXTRA_USER_AGENT,currentWeb()==null?MOBILE_UA:currentWeb().getSettings().getUserAgentString());i.putExtra(PlayerActivity.EXTRA_MAX_HEIGHT,settings.preferredHeight());i.putExtra("private",currentTab()!=null&&currentTab().privateMode);String c=currentWeb()==null?null:cookieManager(currentWeb()).getCookie(url);if(c!=null)i.putExtra(PlayerActivity.EXTRA_COOKIE,c);for(BrowserTab t:tabs)if(t.webView!=null)pauseWeb(t.webView);i.putExtra("web_next",next!=null);playback.launch(i);}
     private boolean isPlayableUrl(String u){if(!safeNavigation(u)||isHome(u))return false;String x=Uri.parse(u).getPath();return x!=null&&x.toLowerCase(Locale.ROOT).matches(".*\\.(m3u8|mpd|mp4|m4v|webm|mkv|mp3|aac|m4a|flac|ogg|wav|ts|m2ts)$");}
 
     private void startVoice(){try{Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);String l=settings.voiceLanguage();if("auto".equals(l))l=currentLanguageIsPersian()?"fa-IR":"en-US";i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,l);i.putExtra(RecognizerIntent.EXTRA_PROMPT,getString(R.string.voice_prompt));voiceLauncher.launch(i);}catch(ActivityNotFoundException e){Toast.makeText(this,R.string.voice_unavailable,Toast.LENGTH_LONG).show();}}
@@ -408,6 +440,7 @@ public class MainActivity extends AppCompatActivity {
             if(webFocused){float step=cursor.speed()*Math.min(2.5f,1+e.getRepeatCount()*.06f);WebView w=currentWeb();switch(e.getKeyCode()){
                 case KeyEvent.KEYCODE_MEDIA_NEXT,KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                     if(w!=null&&e.getRepeatCount()==0){
+                        if(e.getKeyCode()==KeyEvent.KEYCODE_MEDIA_NEXT){w.evaluateJavascript("var target="+NEXT_SCRIPT+";if(target)location.assign(target);",null);return true;}
                         String rel=e.getKeyCode()==KeyEvent.KEYCODE_MEDIA_NEXT?"next":"prev";
                         w.evaluateJavascript("(function(){if(!document.querySelector('video,audio'))return;var a=document.querySelector('a[rel~="+rel+"],link[rel~="+rel+"]');if(a&&a.href){var u=new URL(a.href,location.href);if(u.origin===location.origin&&/^https?:$/.test(u.protocol))location.assign(u.href);}})()",null);
                     }

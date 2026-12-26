@@ -155,4 +155,6 @@
 <string name="tv_pass">گذرواژه</string>
 <string name="tv_server">سرور (https://…)</string>
 <string name="tv_link">آدرس راهنمای XMLTV</string>
+    <string name="sleep_timer">تایمر توقف پخش</string>
+    <string name="original_pixels">اندازهٔ اصلی</string>
 </resources>
