@@ -68,6 +68,17 @@ public class MainActivity extends AppCompatActivity {
     private String detectedMediaUrl;
     private androidx.webkit.WebViewAssetLoader assets;
     private final java.util.Map<WebView,String> privateProfiles = new java.util.IdentityHashMap<>();
+    private boolean immersive;
+    private void immersive(boolean enabled){
+        immersive=enabled;
+        findViewById(R.id.toolbar).setVisibility(enabled?View.GONE:View.VISIBLE);
+        findViewById(R.id.secondaryToolbar).setVisibility(View.GONE);
+        progressBar.setVisibility(View.GONE);
+        var controller=androidx.core.view.WindowCompat.getInsetsController(getWindow(),webContainer);
+        if(enabled)controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+        else controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+        if(currentWeb()!=null)currentWeb().requestFocus();
+    }
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private String uiSignature;
@@ -112,6 +123,7 @@ public class MainActivity extends AppCompatActivity {
         bindToolbar();
         updateToolbarModes();
         String initial = getIntent() != null && getIntent().getData() != null ? getIntent().getDataString() : HOME_URL;
+        recreating=savedInstanceState!=null;
         if(!restoreTabs())createTab(false,HOME_URL);
         if(savedInstanceState==null&&safeNavigation(initial)&&!isHome(initial))loadInput(initial);
     }
@@ -143,6 +155,7 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.desktopButton).setOnClickListener(v->setDesktop(!desktopNow()));
         findViewById(R.id.themeButton).setOnClickListener(v->toggleTheme());
         findViewById(R.id.voiceButton).setOnClickListener(v->startVoice());
+        findViewById(R.id.immersive).setOnClickListener(v->immersive(true));
         findViewById(R.id.playerButton).setOnClickListener(v->openDetectedMedia());
         findViewById(R.id.tabsButton).setOnClickListener(v->showTabsDialog());
         findViewById(R.id.privateButton).setOnClickListener(v->togglePrivateMode());
@@ -192,7 +205,7 @@ public class MainActivity extends AppCompatActivity {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             }
             @Override public void onHideCustomView(){hideFullscreen();}
-            @Override public void onProgressChanged(WebView view,int p){if(view!=currentWeb())return;progressBar.setProgress(p);progressBar.setVisibility(p>=100?View.GONE:View.VISIBLE);}
+            @Override public void onProgressChanged(WebView view,int p){if(view!=currentWeb())return;progressBar.setProgress(p);progressBar.setVisibility(p>=100||immersive?View.GONE:View.VISIBLE);}
             @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean gesture,android.os.Message resultMsg){if(view!=currentWeb()||!gesture||tabs.size()>=MAX_TABS)return false;WebView popup=new WebView(MainActivity.this);configureWebView(popup,privateMode);BrowserTab t=new BrowserTab(tabIds.getAndIncrement(),popup,privateMode);tabs.add(t);((WebView.WebViewTransport)resultMsg.obj).setWebView(popup);resultMsg.sendToTarget();switchToTab(tabs.size()-1);return true;}
         });
         web.setWebViewClient(new WebViewClient(){
@@ -220,12 +233,36 @@ public class MainActivity extends AppCompatActivity {
     private void injectHome(WebView web){
         try{
             JSONObject o=new JSONObject(); o.put("lang",currentLanguageIsPersian()?"fa":"en"); o.put("dir",resolvedRtl()?"rtl":"ltr"); o.put("theme",resolvedTheme()); o.put("favorites",entriesJson(store.favorites())); BrowserTab tab=findTab(web);o.put("history",tab!=null&&tab.privateMode?new org.json.JSONArray():entriesJson(store.history()));
+            if(tab!=null&&!tab.privateMode&&settings.flag("player_resume",true)){
+                JSONArray watch=new MediaHistory(this).list(),safe=new JSONArray();
+                for(int i=0;i<watch.length();i++){
+                    JSONObject item=watch.getJSONObject(i);
+                    safe.put(new JSONObject().put("url",String.valueOf(i)).put("title",item.optString("title"))
+                        .put("position",item.optLong("position")).put("duration",item.optLong("duration")));
+                }
+                o.put("watch",safe);
+            }
+            o.put("private",tab!=null&&tab.privateMode);
+            o.put("shortcuts",settings.flag("shortcuts",true));
+            o.put("recent",settings.flag("recent",true));
+            o.put("pins",settings.flag("pins",true));
             web.evaluateJavascript("window.RahaHomePage&&RahaHomePage.render("+o+");",null);
         }catch(Exception ignored){}
     }
     private JSONArray entriesJson(List<BrowserStore.Entry> list)throws Exception{JSONArray a=new JSONArray();for(BrowserStore.Entry e:list){JSONObject o=new JSONObject();o.put("title",e.title());o.put("url",e.url());a.put(o);}return a;}
-    private void handleHomeAction(String action,String value){switch(action){case"open"->loadInput(value);case"search"->loadInput(value);case"keyboard"->AddressKeyboard.show(this,value,this::loadInput);case"voice"->startVoice();case"newtab"->createTab(false,HOME_URL);case"files"->startActivity(new Intent(this,LocalMediaActivity.class));case"iptv"->startActivity(new Intent(this,IptvActivity.class));case"settings"->startActivity(new Intent(this,SettingsActivity.class));}}
+    private void handleHomeAction(String action,String value){switch(action){case"watch"->continueWatching(value);case"open"->loadInput(value);case"search"->loadInput(value);case"keyboard"->AddressKeyboard.show(this,value,this::loadInput);case"voice"->startVoice();case"newtab"->createTab(false,HOME_URL);case"files"->startActivity(new Intent(this,LocalMediaActivity.class));case"iptv"->startActivity(new Intent(this,IptvActivity.class));case"settings"->startActivity(new Intent(this,SettingsActivity.class));}}
 
+    private void continueWatching(String value){
+        if(currentTab()==null||currentTab().privateMode)return;
+        try{
+            JSONObject item=new MediaHistory(this).list().getJSONObject(Integer.parseInt(value));
+            String url=item.getString("url");
+            if(safeNavigation(url))openPlayer(url,null);
+            else if(url.startsWith("content://")||url.startsWith("file:///"))
+                startActivity(new Intent(this,PlayerActivity.class).putExtra(PlayerActivity.EXTRA_URL,url)
+                    .putExtra(PlayerActivity.EXTRA_TITLE,item.optString("title")));
+        }catch(Exception e){Toast.makeText(this,R.string.no_media,Toast.LENGTH_SHORT).show();}
+    }
     private void injectVideoDetector(WebView web){String js="javascript:(function(){try{function s(u){if(u&&typeof u==='string'&&!u.startsWith('blob:'))RahaVideo.onVideoFound(u);}document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src));if(window.jwplayer){try{for(var i=0;i<8;i++){var j=window.jwplayer(i);if(j&&j.getPlaylistItem){var p=j.getPlaylistItem();if(p){s(p.file);(p.sources||[]).forEach(x=>s(x.file));}}}}catch(e){}}if(!window.__rahaWatch){var timer;window.__rahaWatch=new MutationObserver(function(){if(timer)return;timer=setTimeout(function(){timer=null;document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src));},300);});window.__rahaWatch.observe(document.documentElement,{childList:true,subtree:true,attributeFilter:['src']});}}catch(e){}})();";web.evaluateJavascript(js,null);}
 
     private void switchToTab(int index){if(index<0||index>=tabs.size())return;if(index==currentTabIndex)return;cursor.setVisibility(View.GONE);BrowserTab old=currentTab();if(old!=null&&old.webView!=null)pauseWeb(old.webView);webContainer.removeAllViews();currentTabIndex=index;BrowserTab selected=tabs.get(index);boolean lazy=selected.webView==null;if(lazy){selected.webView=new WebView(this);configureWebView(selected.webView,selected.privateMode);}WebView web=selected.webView;if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);webContainer.addView(web,new FrameLayout.LayoutParams(-1,-1));web.onResume();adjustWebBounds(web,tabs.get(index).url);addressBar.setText(isHome(tabs.get(index).url)?FRIENDLY_HOME:tabs.get(index).url);web.requestFocus();detectedMediaUrl=tabs.get(index).mediaUrl;updateFavoriteIcon();updateToolbarModes();if(lazy){prepareMode(web,selected.url);web.loadUrl(selected.url);}else if(isHome(web.getUrl()))injectHome(web);}
@@ -387,7 +424,7 @@ public class MainActivity extends AppCompatActivity {
     private void startVoice(){try{Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);String l=settings.voiceLanguage();if("auto".equals(l))l=currentLanguageIsPersian()?"fa-IR":"en-US";i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,l);i.putExtra(RecognizerIntent.EXTRA_PROMPT,getString(R.string.voice_prompt));voiceLauncher.launch(i);}catch(ActivityNotFoundException e){Toast.makeText(this,R.string.voice_unavailable,Toast.LENGTH_LONG).show();}}
     private void handleVoice(String phrase){if(!settings.voiceCommands()){loadInput(phrase);return;}VoiceCommandHandler.Result r=VoiceCommandHandler.parse(phrase);switch(r.action()){case SEARCH->loadInput(r.query());case HOME->showHome();case BACK->goBack();case FORWARD->{WebView w=currentWeb();if(w!=null&&w.canGoForward())w.goForward();}case RELOAD->{WebView w=currentWeb();if(w!=null)w.reload();}case NEW_TAB->createTab(false,HOME_URL);case CLOSE_TAB->closeCurrentTab();case PRIVATE->togglePrivateMode();case SETTINGS->startActivity(new Intent(this,SettingsActivity.class));case LIGHT->{settings.put("theme","light");recreate();}case DARK->{settings.put("theme","dark");recreate();}case DESKTOP->setDesktop(true);case MOBILE->setDesktop(false);case YOUTUBE->loadInput("https://www.youtube.com");case GOOGLE->loadInput("https://www.google.com");case SOUNDCLOUD->loadInput("https://soundcloud.com");case CHATGPT->loadInput("https://chatgpt.com");case IPTV->startActivity(new Intent(this,IptvActivity.class));case FILES->startActivity(new Intent(this,LocalMediaActivity.class));case PLAY,PAUSE->{WebView w=currentWeb();if(w!=null)w.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v."+(r.action()==VoiceCommandHandler.Action.PLAY?"play()":"pause()")+";})",null);}case FULLSCREEN->{WebView w=currentWeb();if(w!=null)w.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&v.requestFullscreen)v.requestFullscreen();})()",null);}default->Toast.makeText(this,R.string.command_not_available,Toast.LENGTH_SHORT).show();}}
 
-    private void goBack(){if(fullscreenView!=null){hideFullscreen();return;}WebView w=currentWeb();if(w!=null&&w.canGoBack())w.goBack();else if(tabs.size()>1)closeCurrentTab();else new TvDialog(this).setMessage(R.string.exit_confirm).setPositiveButton(R.string.exit,(d,x)->finish()).setNegativeButton(android.R.string.cancel,null).show();}
+    private void goBack(){if(fullscreenView!=null){hideFullscreen();return;}if(immersive){immersive(false);return;}WebView w=currentWeb();if(w!=null&&w.canGoBack())w.goBack();else if(tabs.size()>1)closeCurrentTab();else new TvDialog(this).setMessage(R.string.exit_confirm).setPositiveButton(R.string.exit,(d,x)->finish()).setNegativeButton(android.R.string.cancel,null).show();}
 
     @Override protected void onResume(){super.onResume();if(settings==null||cursor==null)return;
         String signature=settings.language()+settings.direction()+settings.theme();
@@ -400,6 +437,7 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getData()!=null)loadInput(intent.getDataString());}
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         if(e.getAction()==KeyEvent.ACTION_DOWN){
+            if(e.getKeyCode()==KeyEvent.KEYCODE_F11&&fullscreenView==null){if(e.getRepeatCount()==0)immersive(!immersive);return true;}
             if(e.isCtrlPressed()&&(e.getKeyCode()==KeyEvent.KEYCODE_L||e.getKeyCode()==KeyEvent.KEYCODE_K)){addressBar.requestFocus();addressBar.selectAll();return true;}
             if(e.isCtrlPressed()&&e.getKeyCode()==KeyEvent.KEYCODE_R){WebView w=currentWeb();if(w!=null)w.reload();return true;}
             if(e.isAltPressed()&&e.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT){goBack();return true;}
@@ -451,7 +489,7 @@ public class MainActivity extends AppCompatActivity {
                 case KeyEvent.KEYCODE_PAGE_DOWN,KeyEvent.KEYCODE_CHANNEL_DOWN -> {if(w!=null)w.scrollBy(0,360);return true;}
                 case KeyEvent.KEYCODE_DPAD_LEFT-> {cursor.setVisibility(View.VISIBLE);cursor.move(-step,0);return true;}
                 case KeyEvent.KEYCODE_DPAD_RIGHT-> {cursor.setVisibility(View.VISIBLE);cursor.move(step,0);return true;}
-                case KeyEvent.KEYCODE_DPAD_UP-> {cursor.setVisibility(View.VISIBLE);if(cursor.getCursorY()<30&&w!=null){if(w.getScrollY()>0)w.scrollBy(0,-220);else{cursor.setVisibility(View.GONE);findViewById(R.id.homeButton).requestFocus();}}else cursor.move(0,-step);return true;}
+                case KeyEvent.KEYCODE_DPAD_UP-> {cursor.setVisibility(View.VISIBLE);if(cursor.getCursorY()<30&&w!=null){if(w.getScrollY()>0)w.scrollBy(0,-220);else{if(immersive)immersive(false);cursor.setVisibility(View.GONE);findViewById(R.id.homeButton).requestFocus();}}else cursor.move(0,-step);return true;}
                 case KeyEvent.KEYCODE_DPAD_DOWN-> {cursor.setVisibility(View.VISIBLE);if(cursor.getCursorY()>cursor.getHeight()-80&&w!=null)w.scrollBy(0,220);else cursor.move(0,step);return true;}
                 case KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER-> {if(e.getRepeatCount()==0)clickCursor();return true;}
             }}
@@ -498,7 +536,7 @@ public class MainActivity extends AppCompatActivity {
             disposeWeb(old);
         }
     }
-    private void hideFullscreen(){if(fullscreenView!=null)androidx.core.view.WindowCompat.getInsetsController(getWindow(),fullscreenView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars());if(fullscreenView==null)return;((FrameLayout)findViewById(R.id.root)).removeView(fullscreenView);fullscreenView=null;if(fullscreenCallback!=null)fullscreenCallback.onCustomViewHidden();fullscreenCallback=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
+    private void hideFullscreen(){if(fullscreenView!=null&&!immersive)androidx.core.view.WindowCompat.getInsetsController(getWindow(),fullscreenView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars());if(fullscreenView==null)return;((FrameLayout)findViewById(R.id.root)).removeView(fullscreenView);fullscreenView=null;if(fullscreenCallback!=null)fullscreenCallback.onCustomViewHidden();fullscreenCallback=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     private void persistTabs(){
         JSONArray urls=new JSONArray();
         int active=0;
@@ -511,8 +549,9 @@ public class MainActivity extends AppCompatActivity {
         }
         getSharedPreferences("browser_tabs",MODE_PRIVATE).edit().putString("urls",urls.toString()).putInt("active",active).apply();
     }
+    private boolean recreating;
     private boolean restoreTabs(){
-        if(!settings.restoreTabs())return false;
+        if(!settings.restoreTabs()&&!recreating)return false;
         var prefs=getSharedPreferences("browser_tabs",MODE_PRIVATE);
         try{
             JSONArray urls=new JSONArray(prefs.getString("urls","[]"));

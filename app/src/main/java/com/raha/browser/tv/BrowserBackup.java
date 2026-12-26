@@ -15,7 +15,7 @@ final class BrowserBackup {
     private static final Map<String,Object> DEFAULTS=Map.ofEntries(
         Map.entry("language","auto"),Map.entry("direction","auto"),Map.entry("theme","dark"),
         Map.entry("voice_language","auto"),Map.entry("voice_commands",true),Map.entry("desktop",false),
-        Map.entry("restore_tabs",true),Map.entry("pointer_speed",28f),Map.entry("preferred_height",0),
+        Map.entry("shortcuts",true),Map.entry("pins",true),Map.entry("recent",true),Map.entry("restore_tabs",true),Map.entry("pointer_speed",28f),Map.entry("preferred_height",0),
         Map.entry("subtitle_size",.0533f),Map.entry("subtitle_bottom",.08f),Map.entry("subtitle_opacity",70),
         Map.entry("subtitle_style",0),Map.entry("player_aspect",0),Map.entry("player_hide",3000),
         Map.entry("player_resume",true),Map.entry("player_fullscreen",true));

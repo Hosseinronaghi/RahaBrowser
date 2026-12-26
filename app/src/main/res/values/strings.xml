@@ -163,4 +163,11 @@
     <string name="sort_type">Media type</string>
     <string name="slideshow">Slideshow</string>
     <string name="pause_slides">Pause slideshow</string>
+    <string name="restore_tabs">Restore tabs on startup</string>
+    <string name="show_quick">Show shortcuts</string>
+    <string name="show_pins">Show favorites</string>
+    <string name="show_recent">Show recent visits</string>
+    <string name="show_watch">Resume and show Continue watching</string>
+    <string name="clear_watch">Clear playback positions</string>
+    <string name="site_screen">Full screen • Back to exit</string>
 </resources>

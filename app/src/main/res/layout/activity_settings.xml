@@ -9,6 +9,11 @@
 <Button android:id="@+id/themeSetting" style="@style/SettingButton"/>
 <Button android:id="@+id/languageSetting" style="@style/SettingButton"/>
 <Button android:id="@+id/directionSetting" style="@style/SettingButton"/>
+<Switch android:id="@+id/restoreTabs" android:layout_width="match_parent" android:layout_height="48dp" android:text="@string/restore_tabs"/>
+<Switch android:id="@+id/showQuick" android:layout_width="match_parent" android:layout_height="48dp" android:text="@string/show_quick"/>
+<Switch android:id="@+id/showPins" android:layout_width="match_parent" android:layout_height="48dp" android:text="@string/show_pins"/>
+<Switch android:id="@+id/showRecent" android:layout_width="match_parent" android:layout_height="48dp" android:text="@string/show_recent"/>
+<Switch android:id="@+id/showWatch" android:layout_width="match_parent" android:layout_height="48dp" android:text="@string/show_watch"/>
 <Button android:id="@+id/voiceLanguageSetting" style="@style/SettingButton"/>
 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/section_media_controls" android:textColor="@color/focus" android:textSize="16sp" android:layout_marginTop="22dp"/>
 <Button android:id="@+id/qualitySetting" style="@style/SettingButton"/>
@@ -17,6 +22,7 @@
 <Switch android:id="@+id/voiceCommandsSetting" android:layout_width="match_parent" android:layout_height="56dp" android:text="@string/voice_commands"/>
 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/section_data_options" android:textColor="@color/focus" android:textSize="16sp" android:layout_marginTop="22dp"/>
 <Button android:id="@+id/clearHistorySetting" style="@style/SettingButton" android:text="@string/clear_history"/>
+<Button android:id="@+id/clearWatch" style="@style/SettingButton" android:text="@string/clear_watch"/>
 <Button android:id="@+id/exportBackup" style="@style/SettingButton" android:text="@string/backup_export"/>
 <Button android:id="@+id/importBackup" style="@style/SettingButton" android:text="@string/backup_import"/>
 </LinearLayout>

@@ -79,6 +79,33 @@ h2{font-size:17px}
   .quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,90px),1fr));gap:5px}
   .quick .card{padding-inline:5px;gap:4px}
 }
+
+body{background:var(--bg)}
+main{max-width:1280px;padding-inline:clamp(15px,5vw,72px)}
+.brand{gap:10px}.mark{width:36px;height:36px}
+h1{font-weight:700;letter-spacing:-.02em}
+.search{max-width:none;margin-block:22px}
+.search-field,.submit,.voice,.tool{border-radius:14px}
+.submit{padding-inline:32px}
+.card,.tool,.voice,.search-field{border-color:transparent}
+.quick .card{border-radius:12px;padding:4px 12px;min-height:38px}
+.favorites{grid-template-columns:repeat(auto-fill,minmax(min(100%,115px),1fr))}
+.favorites .card{min-height:42px}
+h2{font-size:16px;color:var(--muted)}
+button:focus{outline-width:2px;outline-offset:3px}
+button.card:focus,button.tool:focus{color:var(--accent)}
+#watch{grid-template-columns:repeat(auto-fill,minmax(min(100%,168px),1fr))}
+#watch .card{position:relative;overflow:hidden;padding-block:12px}
+#watch .card::after{content:'';position:absolute;bottom:0;inset-inline-start:0;height:3px;width:var(--progress);background:var(--accent)}
+body.private .mark{filter:hue-rotate(90deg)}
+body.private h1{color:var(--accent)}
+@media(max-height:385px), (max-width:720px){
+  .mark{width:28px;height:28px}
+  main{padding-inline:16px}.search{margin-block:10px}
+  .quick{display:flex;gap:6px}.quick .card{padding:3px 7px;min-height:32px}
+  .tool{width:34px;height:34px}.submit{padding-inline:15px}
+  .section-heading{margin-top:8px}.favorites .card{min-height:36px}
+}
 </style>
 </head>
 <body>
@@ -96,7 +123,7 @@ h2{font-size:17px}
 <button class="voice" type="button" id="voice" aria-label="جست‌وجوی صوتی" data-action="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/></svg></button>
 <button class="submit" id="searchButton" type="submit">جست‌وجو</button>
 </form>
-<section aria-labelledby="quickTitle"><div class="section-heading"><h2 id="quickTitle">میان‌برها</h2></div>
+<section id="quickSection" aria-labelledby="quickTitle"><div class="section-heading"><h2 id="quickTitle">میان‌برها</h2></div>
 <div class="grid quick">
 <button class="card" type="button" data-action="open" data-url="https://www.google.com"><span class="ico g" aria-hidden="true">G</span><span class="name">Google</span></button>
 <button class="card" type="button" data-action="open" data-url="https://www.youtube.com"><span class="ico y" aria-hidden="true">▶</span><span class="name">YouTube</span></button>
@@ -105,7 +132,8 @@ h2{font-size:17px}
 <button class="card" type="button" data-action="open" data-url="https://www.wikipedia.org"><span class="ico" aria-hidden="true">W</span><span class="name">Wikipedia</span></button>
 <button class="card" type="button" data-action="newtab"><span class="ico" aria-hidden="true">+</span><span class="name" id="newTab">تب جدید</span></button>
 </div></section>
-<section aria-labelledby="favTitle"><div class="section-heading"><h2 id="favTitle">علاقه‌مندی‌ها</h2></div><div class="grid favorites" id="favorites"></div></section>
+<section id="watchSection" hidden><div class="section-heading"><h2 id="watchTitle"></h2></div><div class="grid" id="watch"></div></section>
+<section id="favSection" aria-labelledby="favTitle"><div class="section-heading"><h2 id="favTitle">علاقه‌مندی‌ها</h2></div><div class="grid favorites" id="favorites"></div></section>
 <section id="recent" aria-labelledby="recentTitle" hidden><div class="section-heading"><h2 id="recentTitle">بازدیدهای اخیر</h2><button class="more" id="historyMore" type="button" aria-controls="history" aria-expanded="false" hidden>همه</button></div><div class="grid history" id="history"></div></section>
 </main>
 <script src="home.js"></script>

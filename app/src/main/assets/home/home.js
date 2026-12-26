@@ -28,13 +28,17 @@
       button.type = 'button';
       button.className = 'card';
       button.dataset.url = entry.url;
-      button.dataset.action = 'open';
+      button.dataset.action = container === 'watch' ? 'watch' : 'open';
+      if (container === 'watch') {
+        const progress = entry.duration > 0 ? Math.min(100, 100 * entry.position / entry.duration) : 0;
+        button.style.setProperty('--progress', progress + '%');
+      }
       let host = '';
       try { host = new URL(entry.url).hostname.replace(/^www\./, ''); } catch (_) {}
       const icon = document.createElement('span');
       icon.className = 'ico';
       icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = (Array.from(host)[0] || '•').toUpperCase();
+      icon.textContent = container === 'watch' ? '▶' : (Array.from(host)[0] || '•').toUpperCase();
       const name = document.createElement('span');
       name.className = 'name';
       name.dir = 'auto';
@@ -118,6 +122,10 @@
         iptv:'IPTV', files:'Local media', settings:'Settings', voice:'Voice search',
         newTab:'New tab', all:'View all', less:'Show less'
       };
+      document.body.classList.toggle('private', !!data.private);
+      if (data.private) labels.title += data.lang === 'fa' ? ' · خصوصی' : ' · Private';
+      byId('quickSection').hidden = data.shortcuts === false;
+      byId('favSection').hidden = data.pins === false;
       document.title = labels.title;
       const text = {title:'title', searchButton:'search', quickTitle:'quick', favTitle:'fav', recentTitle:'recent', newTab:'newTab'};
       for (const id in text) byId(id).textContent = labels[text[id]];
@@ -128,7 +136,11 @@
       const actionUrl = focused && focused.dataset.url;
       const activeList = actionUrl && focused.parentElement.id;
       cards('favorites', data.favorites || [], labels.empty);
-      history = (data.history || []).slice(0, 10);
+      const watch = data.private ? [] : data.watch || [];
+      byId('watchSection').hidden = !watch.length;
+      byId('watchTitle').textContent = data.lang === 'fa' ? 'ادامهٔ تماشا' : 'Continue watching';
+      cards('watch', watch);
+      history = data.private || data.recent === false ? [] : (data.history || []).slice(0, 10);
       renderHistory();
       if (activeList && !focused.isConnected) {
         const replacement = Array.from(byId(activeList).children).find(node => node.dataset.url === actionUrl);

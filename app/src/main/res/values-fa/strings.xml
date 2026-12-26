@@ -163,4 +163,11 @@
     <string name="sort_type">نوع رسانه</string>
     <string name="slideshow">نمایش اسلایدی</string>
     <string name="pause_slides">مکث اسلایدها</string>
+    <string name="restore_tabs">بازیابی تب‌ها در شروع</string>
+    <string name="show_quick">نمایش میان‌برها</string>
+    <string name="show_pins">نمایش علاقه‌مندی‌ها</string>
+    <string name="show_recent">نمایش بازدیدهای اخیر</string>
+    <string name="show_watch">ذخیره و نمایش ادامهٔ تماشا</string>
+    <string name="clear_watch">پاک کردن سابقهٔ تماشا</string>
+    <string name="site_screen">تمام‌صفحه • خروج با بازگشت</string>
 </resources>

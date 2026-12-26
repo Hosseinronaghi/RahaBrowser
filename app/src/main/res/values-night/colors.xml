@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?><resources><color name="navy_950">#071426</color><color name="navy_900">#0D1B2A</color><color name="navy_800">#142A3B</color><color name="blue_500">#4B9CFF</color><color name="focus">#8CC5FF</color><color name="toolbar_text">#FFFFFF</color><color name="white">#FFFFFF</color><color name="light_bg">#EDF3F9</color><color name="light_surface">#FFFFFF</color><color name="dark_text">#17243A</color>
+<?xml version="1.0" encoding="utf-8"?><resources><color name="navy_950">#0D1521</color><color name="navy_900">#182536</color><color name="navy_800">#22344A</color><color name="blue_500">#51E2CD</color><color name="focus">#51E2CD</color><color name="toolbar_text">#FFFFFF</color><color name="white">#FFFFFF</color><color name="light_bg">#EDF3F9</color><color name="light_surface">#FFFFFF</color><color name="dark_text">#17243A</color>
     <color name="browser_backdrop">#0D1521</color>
     <color name="browser_toolbar">#182536</color>
     <color name="browser_address_surface">#22344A</color>

@@ -36,6 +36,15 @@ public class SettingsActivity extends AppCompatActivity {
     private Button themeButton, languageButton, directionButton, voiceLanguageButton, qualityButton;
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState); setContentView(R.layout.activity_settings); FontManager.apply(this, findViewById(android.R.id.content)); settings=new AppSettings(this);
+        bind(R.id.restoreTabs,"restore_tabs",true);
+        bind(R.id.showPins,"pins",true);
+        bind(R.id.showRecent,"recent",true);
+        bind(R.id.showQuick,"shortcuts",true);
+        bind(R.id.showWatch,"player_resume",true);
+        findViewById(R.id.clearWatch).setOnClickListener(v->{
+            getSharedPreferences("resume",0).edit().clear().apply();
+            android.widget.Toast.makeText(this,R.string.history_cleared,android.widget.Toast.LENGTH_SHORT).show();
+        });
         themeButton=findViewById(R.id.themeSetting); languageButton=findViewById(R.id.languageSetting); directionButton=findViewById(R.id.directionSetting); voiceLanguageButton=findViewById(R.id.voiceLanguageSetting); qualityButton=findViewById(R.id.qualitySetting);
         findViewById(R.id.backSettings).setOnClickListener(v->finish());
         themeButton.setOnClickListener(v->chooseTheme()); languageButton.setOnClickListener(v->chooseLanguage()); directionButton.setOnClickListener(v->chooseDirection()); voiceLanguageButton.setOnClickListener(v->chooseVoiceLanguage()); qualityButton.setOnClickListener(v->chooseQuality());
@@ -48,6 +57,11 @@ public class SettingsActivity extends AppCompatActivity {
             }).setNegativeButton(android.R.string.cancel,null).show());
         findViewById(R.id.importBackup).setOnClickListener(v->{try{openBackup.launch(new String[]{"application/json","text/plain","application/octet-stream"});}catch(android.content.ActivityNotFoundException e){backupResult(false);}});
         refreshLabels();
+    }
+    private void bind(int id,String key,boolean fallback){
+        android.widget.Switch toggle=findViewById(id);
+        toggle.setChecked(settings.flag(key,fallback));
+        toggle.setOnCheckedChangeListener((v,b)->settings.put(key,b));
     }
     private void chooseTheme(){String[] labels={getString(R.string.theme_dark),getString(R.string.theme_light),getString(R.string.theme_system)};String[] vals={"dark","light","system"};new TvDialog(this).setTitle(R.string.theme).setItems(labels,(d,w)->{settings.put("theme",vals[w]);int mode=w==1?AppCompatDelegate.MODE_NIGHT_NO:w==2?AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM:AppCompatDelegate.MODE_NIGHT_YES;AppCompatDelegate.setDefaultNightMode(mode);refreshLabels();}).show();}
     private void chooseLanguage(){String[] labels={getString(R.string.language_auto),"فارسی","English"};String[] vals={"auto","fa","en"};new TvDialog(this).setTitle(R.string.language).setItems(labels,(d,w)->{settings.put("language",vals[w]);AppCompatDelegate.setApplicationLocales("auto".equals(vals[w])?LocaleListCompat.getEmptyLocaleList():LocaleListCompat.forLanguageTags(vals[w]));refreshLabels();}).show();}
