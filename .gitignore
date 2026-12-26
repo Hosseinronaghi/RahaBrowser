@@ -9,3 +9,5 @@ release-files/
 
 node_modules/
 __pycache__/
+*.p12
+*Recovery.txt

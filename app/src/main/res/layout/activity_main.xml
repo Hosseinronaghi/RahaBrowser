@@ -25,7 +25,7 @@
             <ImageButton android:id="@+id/reloadButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_refresh" android:contentDescription="@string/reload"/>
 
             <EditText
-                android:id="@+id/addressBar"
+                android:id="@+id/addressBar" android:saveEnabled="false" android:importantForAutofill="no"
                 android:layout_width="0dp"
                 android:layout_height="40dp"
                 android:layout_marginHorizontal="5dp"

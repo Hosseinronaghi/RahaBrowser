@@ -8,6 +8,6 @@ public final class VideoBridge {
     VideoBridge(Listener listener) { this.listener = listener; }
 
     @JavascriptInterface public void onVideoFound(String url) {
-        if (url != null && !url.isBlank()) listener.onVideoFound(url);
+        if (url != null && url.length()<=8192 && !url.isBlank()) listener.onVideoFound(url);
     }
 }

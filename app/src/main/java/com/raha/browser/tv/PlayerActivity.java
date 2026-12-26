@@ -91,7 +91,7 @@ public class PlayerActivity extends AppCompatActivity {
         title.setText(displayTitle!=null?displayTitle:Uri.parse(mediaUrl).getHost());
         findViewById(R.id.playerStop).setOnClickListener(v->{player.pause();finish();});
         findViewById(R.id.playerBack).setOnClickListener(v -> finish());
-        findViewById(R.id.playerSubtitle).setOnClickListener(v -> {try{subtitlePicker.launch(new String[]{"*/*"});}catch(android.content.ActivityNotFoundException | SecurityException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}});
+        findViewById(R.id.playerSubtitle).setOnClickListener(v -> {try{resumeAfterPicker=player.getPlayWhenReady();subtitlePicker.launch(new String[]{"*/*"});}catch(android.content.ActivityNotFoundException | SecurityException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}});
         findViewById(R.id.playerSettings).setOnClickListener(v -> showPlayerSettings());
 
         prefs=new AppSettings(this);
@@ -231,13 +231,17 @@ public class PlayerActivity extends AppCompatActivity {
         player.setPlayWhenReady(play);
     }
 
+    private boolean resumeAfterPicker;
     private void attachSubtitle(Uri uri) {
+        if(player==null)return;
+        if(resumeAfterPicker)player.play();
+        resumeAfterPicker=false;
         if (uri == null) return;
         try { getContentResolver().takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
         int generation=++subtitleGeneration;
-        String mime = getContentResolver().getType(uri);
+        String mime=null;try{mime=getContentResolver().getType(uri);}catch(RuntimeException ignored){}
         String name=uri.toString();
-        try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}catch(Exception ignored){}
+        try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())if(!c.isNull(0))name=c.getString(0);}catch(Exception ignored){}
         if(mime==null || !java.util.Set.of(MimeTypes.TEXT_VTT,MimeTypes.APPLICATION_TTML,MimeTypes.APPLICATION_SUBRIP,MimeTypes.TEXT_SSA).contains(mime))mime=subtitleMime(name);
         subtitleMimeType=mime;
         if(MimeTypes.APPLICATION_SUBRIP.equals(mime)||MimeTypes.TEXT_VTT.equals(mime)){
@@ -423,13 +427,13 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private String inferMime(String rawUrl) {
-        String url = rawUrl.toLowerCase(Locale.ROOT);
-        if (url.contains(".m3u8")) return MimeTypes.APPLICATION_M3U8;
-        if (url.contains(".mpd")) return MimeTypes.APPLICATION_MPD;
-        if (url.contains(".mp3")) return MimeTypes.AUDIO_MPEG;
-        if (url.contains(".mp4") || url.contains(".m4v")) return MimeTypes.VIDEO_MP4;
-        if (url.contains(".webm")) return MimeTypes.VIDEO_WEBM;
-        if (url.contains(".ts") || url.contains(".m2ts")) return MimeTypes.VIDEO_MP2T;
+        String url = String.valueOf(Uri.parse(rawUrl).getPath()).toLowerCase(Locale.ROOT);
+        if (url.endsWith(".m3u8")) return MimeTypes.APPLICATION_M3U8;
+        if (url.endsWith(".mpd")) return MimeTypes.APPLICATION_MPD;
+        if (url.endsWith(".mp3")) return MimeTypes.AUDIO_MPEG;
+        if (url.endsWith(".mp4") || url.endsWith(".m4v")) return MimeTypes.VIDEO_MP4;
+        if (url.endsWith(".webm")) return MimeTypes.VIDEO_WEBM;
+        if (url.endsWith(".ts") || url.endsWith(".m2ts")) return MimeTypes.VIDEO_MP2T;
         return null;
     }
 

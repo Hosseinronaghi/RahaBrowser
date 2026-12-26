@@ -22,7 +22,7 @@ final class StreamingDataSource {
                 Request request=chain.request();
                 boolean same=origin.getHost()!=null&&origin.getHost().equalsIgnoreCase(request.url().host())&&origin.getScheme().equalsIgnoreCase(request.url().scheme())
                     &&(origin.getPort()==-1?("https".equals(origin.getScheme())?443:80):origin.getPort())==request.url().port();
-                if(!same)request=request.newBuilder().removeHeader("Cookie").removeHeader("Authorization").removeHeader("Proxy-Authorization").build();
+                if(!same)request=request.newBuilder().removeHeader("Cookie").removeHeader("Authorization").removeHeader("Proxy-Authorization").removeHeader("Referer").removeHeader("Origin").build();
                 return chain.proceed(request);
             }).build();
         return new DefaultDataSource.Factory(context,new OkHttpDataSource.Factory(client).setUserAgent(userAgent).setDefaultRequestProperties(safe));

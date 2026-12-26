@@ -20,7 +20,12 @@ final class FontManager {
 
     static Typeface vazirmatn(Context context) { return load(context); }
 
+    private static Typeface cached;
     private static Typeface load(Context context) {
+        if(cached==null)cached=readFont(context);
+        return cached;
+    }
+    private static Typeface readFont(Context context) {
         try {
             int id = context.getResources().getIdentifier("vazirmatn", "font", context.getPackageName());
             if (id != 0) {
