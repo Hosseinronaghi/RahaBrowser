@@ -59,6 +59,7 @@
             android:paddingBottom="4dp"
             android:visibility="gone">
             <ImageButton android:id="@+id/keyboardButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_keyboard" android:contentDescription="@string/keyboard"/>
+            <ImageButton android:id="@+id/pairPhone" style="@style/ToolbarIconButton" android:src="@drawable/ic_phone" android:contentDescription="@string/pair_phone"/>
             <ImageButton android:id="@+id/immersive" style="@style/ToolbarIconButton" android:src="@drawable/ic_expand_video" android:contentDescription="@string/site_screen"/>
             <ImageButton android:id="@+id/playerButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_play" android:contentDescription="@string/player"/>
             <ImageButton android:id="@+id/iptvButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_tv" android:contentDescription="@string/iptv"/>

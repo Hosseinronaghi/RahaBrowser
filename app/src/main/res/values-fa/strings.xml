@@ -170,4 +170,14 @@
     <string name="show_watch">ذخیره و نمایش ادامهٔ تماشا</string>
     <string name="clear_watch">پاک کردن سابقهٔ تماشا</string>
     <string name="site_screen">تمام‌صفحه • خروج با بازگشت</string>
+    <string name="pair_phone">اتصال گوشی</string>
+    <string name="pair_help">در وای‌فای مطمئن اسکن کنید. این پنجره را باز بگذارید. اعتبار: دو دقیقه.</string>
+    <string name="pair_fail">شبکهٔ محلی در دسترس نیست</string>
+    <string name="pair_confirm">این گوشی تا ده دقیقه اجازهٔ ارسال نشانی و کنترل پخش را داشته باشد؟</string>
+    <string name="disconnect">قطع اتصال گوشی</string>
+    <string name="pair_ready">گوشی متصل شد. برای قطع اتصال دوباره دکمهٔ گوشی را بزنید.</string>
+    <string name="up_to_date">نسخهٔ تازه‌تری منتشر نشده است</string>
+    <string name="check_updates">بررسی نسخهٔ جدید</string>
+    <string name="open_release">تغییرات نسخه</string>
+    <string name="check_failed">اطلاعات انتشار در دسترس نیست</string>
 </resources>

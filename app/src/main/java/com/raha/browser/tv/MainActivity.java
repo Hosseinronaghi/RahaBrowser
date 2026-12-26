@@ -68,6 +68,7 @@ public class MainActivity extends AppCompatActivity {
     private String detectedMediaUrl;
     private androidx.webkit.WebViewAssetLoader assets;
     private final java.util.Map<WebView,String> privateProfiles = new java.util.IdentityHashMap<>();
+    private PhoneLink link;
     private boolean immersive;
     private void immersive(boolean enabled){
         immersive=enabled;
@@ -155,6 +156,15 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.desktopButton).setOnClickListener(v->setDesktop(!desktopNow()));
         findViewById(R.id.themeButton).setOnClickListener(v->toggleTheme());
         findViewById(R.id.voiceButton).setOnClickListener(v->startVoice());
+        findViewById(R.id.pairPhone).setOnClickListener(v->{
+            if(link!=null&&link.connected()){link.close();v.setActivated(false);return;}
+            if(link!=null)link.close();
+            link=new PhoneLink(this,this::loadInput,this::goBack,()->{
+                WebView w=currentWeb();
+                if(w!=null)w.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.paused?v.play():v.pause())",null);
+            });
+            link.open();
+        });
         findViewById(R.id.immersive).setOnClickListener(v->immersive(true));
         findViewById(R.id.playerButton).setOnClickListener(v->openDetectedMedia());
         findViewById(R.id.tabsButton).setOnClickListener(v->showTabsDialog());
@@ -432,7 +442,7 @@ public class MainActivity extends AppCompatActivity {
         cursor.setSpeed(settings.pointerSpeed());applyDirection(findViewById(R.id.root));updateToolbarModes();
         WebView w=currentWeb();if(w!=null){w.onResume();if(isHome(w.getUrl()))injectHome(w);}
     }
-    @Override protected void onPause(){persistTabs();for(BrowserTab t:tabs)if(t.webView!=null)pauseWeb(t.webView);super.onPause();}
+    @Override protected void onPause(){if(link!=null)link.close();persistTabs();for(BrowserTab t:tabs)if(t.webView!=null)pauseWeb(t.webView);super.onPause();}
     @Override protected void onDestroy(){webContainer.removeAllViews();for(BrowserTab t:tabs)if(t.webView!=null)disposeWeb(t.webView);super.onDestroy();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getData()!=null)loadInput(intent.getDataString());}
     @Override public boolean dispatchKeyEvent(KeyEvent e){

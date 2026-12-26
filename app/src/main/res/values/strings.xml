@@ -170,4 +170,14 @@
     <string name="show_watch">Resume and show Continue watching</string>
     <string name="clear_watch">Clear playback positions</string>
     <string name="site_screen">Full screen • Back to exit</string>
+    <string name="pair_phone">Connect phone</string>
+    <string name="pair_help">Scan on trusted Wi-Fi. Expires in 2 minutes. Keep this window open.</string>
+    <string name="pair_fail">No available local network</string>
+    <string name="pair_confirm">Allow this phone to send links and control playback for 10 minutes?</string>
+    <string name="disconnect">Disconnect phone</string>
+    <string name="pair_ready">Phone connected • Close with the phone icon</string>
+    <string name="up_to_date">No newer release available</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="open_release">Release notes</string>
+    <string name="check_failed">Release information unavailable</string>
 </resources>

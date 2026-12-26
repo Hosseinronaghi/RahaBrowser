@@ -25,5 +25,6 @@
 <Button android:id="@+id/clearWatch" style="@style/SettingButton" android:text="@string/clear_watch"/>
 <Button android:id="@+id/exportBackup" style="@style/SettingButton" android:text="@string/backup_export"/>
 <Button android:id="@+id/importBackup" style="@style/SettingButton" android:text="@string/backup_import"/>
+<Button android:id="@+id/checkUpdate" style="@style/SettingButton"/>
 </LinearLayout>
 </ScrollView>

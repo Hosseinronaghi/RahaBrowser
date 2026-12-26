@@ -30,12 +30,38 @@ public class SettingsActivity extends AppCompatActivity {
         });
     private interface BackupJob{void run()throws Exception;}
     private void runBackup(BackupJob job){backupWorker.execute(()->{try{job.run();backupResult(true);}catch(Exception e){backupResult(false);}});}
-    private void backupResult(boolean ok){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){android.widget.Toast.makeText(this,ok?R.string.backup_done:R.string.backup_failed,android.widget.Toast.LENGTH_LONG).show();refreshLabels();}});}
+    private void backupResult(boolean ok){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){android.widget.Toast.makeText(this,ok?R.string.backup_done:R.string.backup_failed,android.widget.Toast.LENGTH_LONG).show();if(ok)recreate();else refreshLabels();}});}
     @Override protected void onDestroy(){backupWorker.shutdown();super.onDestroy();}
+    private void checkUpdate(){
+        backupWorker.execute(()->{
+            try{
+                okhttp3.OkHttpClient client=new okhttp3.OkHttpClient.Builder().followRedirects(false).callTimeout(12,java.util.concurrent.TimeUnit.SECONDS).build();
+                String version;
+                try(var response=client.newCall(new okhttp3.Request.Builder()
+                        .url("https://api.github.com/repos/Hosseinronaghi/RahaBrowser/releases/latest")
+                        .header("Accept","application/vnd.github+json").build()).execute()){
+                    if(!response.isSuccessful())throw new java.io.IOException();
+                    version=new org.json.JSONObject(response.peekBody(250000).string()).getString("tag_name").replaceFirst("^v","");
+                }
+                boolean available=ChannelText.newer(version,BuildConfig.VERSION_NAME);
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    if(!available){android.widget.Toast.makeText(this,R.string.up_to_date,android.widget.Toast.LENGTH_LONG).show();return;}
+                    new TvDialog(this).setTitle(R.string.check_updates).setMessage("Raha Browser "+version)
+                        .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.open_release,(d,i)->{
+                            startActivity(new android.content.Intent(this,MainActivity.class).setData(android.net.Uri.parse("https://github.com/Hosseinronaghi/RahaBrowser/releases/latest")));
+                        }).show();
+                });
+            }catch(Exception ignored){runOnUiThread(()->{if(!isDestroyed())android.widget.Toast.makeText(this,R.string.check_failed,android.widget.Toast.LENGTH_LONG).show();});}
+        });
+    }
     private AppSettings settings;
     private Button themeButton, languageButton, directionButton, voiceLanguageButton, qualityButton;
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState); setContentView(R.layout.activity_settings); FontManager.apply(this, findViewById(android.R.id.content)); settings=new AppSettings(this);
+        Button updates=findViewById(R.id.checkUpdate);
+        updates.setText(getString(R.string.check_updates)+" · "+BuildConfig.VERSION_NAME+" ("+BuildConfig.VERSION_CODE+")");
+        updates.setOnClickListener(v->checkUpdate());
         bind(R.id.restoreTabs,"restore_tabs",true);
         bind(R.id.showPins,"pins",true);
         bind(R.id.showRecent,"recent",true);

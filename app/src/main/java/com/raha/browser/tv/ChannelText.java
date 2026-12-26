@@ -1,6 +1,15 @@
 package com.raha.browser.tv;
 
 final class ChannelText {
+    static boolean newer(String candidate,String current){
+        if(!candidate.matches("[0-9]{1,6}([.][0-9]{1,6}){2}"))throw new IllegalArgumentException();
+        String[] a=candidate.split("[.]"),b=current.split("-")[0].split("[.]");
+        for(int i=0;i<3;i++){
+            int delta=Integer.parseInt(a[i])-Integer.parseInt(b[i]);
+            if(delta!=0)return delta>0;
+        }
+        return false;
+    }
     static String fold(String raw){
         String s=raw.trim().toLowerCase(java.util.Locale.ROOT);
         StringBuilder b=new StringBuilder(s.length());
