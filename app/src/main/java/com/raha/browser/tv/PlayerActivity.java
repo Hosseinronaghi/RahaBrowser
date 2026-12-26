@@ -39,7 +39,7 @@ import java.util.Map;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public class PlayerActivity extends AppCompatActivity {
-    public static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 Chrome/124.0 Safari/537.36 RahaTVBrowser/0.6";
+    public static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 Chrome/124.0 Safari/537.36 RahaTVBrowser/1.0";
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_REFERER = "referer";
     public static final String EXTRA_USER_AGENT = "user_agent";

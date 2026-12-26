@@ -1,3 +1,12 @@
+# 1.0.0 — build 32
+
+- 0.7.1: guard background WebView callbacks, focus, keyboard and tab restoration.
+- 0.8.0: remote shortcuts, queue and explicit web Next, resume, subtitle decoding, sleep timer, buffer/retry policy.
+- 0.8.5: IPTV channel number and search improvements; local sorting, captions and slideshows.
+- 0.9.0: compact bilingual home, configurable rows and web full screen.
+- 0.9.5: temporary phone pairing on a trusted LAN, backup options and manual release checks.
+- 1.0.0: optional startup PIN, update file verification, build-26 QA upgrade test and separate offline signing.
+
 # 0.7.0 RC4
 
 Redesigned the bilingual TV home with flat light and dark palettes, compact shortcuts and favorites, and expandable recent visits. The remote moves between controls without editing the address; OK opens the on-screen keyboard. Application IDs and signer requirements stay on their existing tracks.

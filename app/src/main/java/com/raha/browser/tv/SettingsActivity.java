@@ -32,7 +32,7 @@ public class SettingsActivity extends AppCompatActivity {
     private void runBackup(BackupJob job){backupWorker.execute(()->{try{job.run();backupResult(true);}catch(Exception e){backupResult(false);}});}
     private void backupResult(boolean ok){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){android.widget.Toast.makeText(this,ok?R.string.backup_done:R.string.backup_failed,android.widget.Toast.LENGTH_LONG).show();if(ok)recreate();else refreshLabels();}});}
     @Override protected void onDestroy(){backupWorker.shutdown();super.onDestroy();}
-    private final ActivityResultLauncher<String[]> verifyPicker=registerForActivityResult(
+    private final androidx.activity.result.ActivityResultLauncher<String[]> verifyPicker=registerForActivityResult(
         new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),uri->{
             if(uri==null)return;
             backupWorker.execute(()->{

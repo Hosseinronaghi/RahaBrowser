@@ -207,7 +207,10 @@ jobs:
           cp app/build/outputs/apk/release/*-unsigned.apk offline/RahaBrowser-unsigned.apk
           test "$(stat -c %s offline/RahaBrowser-unsigned.apk)" -lt 5242880
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging offline/RahaBrowser-unsigned.apk > offline/manifest.txt
-          grep -F "package: name='com.raha.browser.tv' versionCode='32' versionName='1.0.0'" offline/manifest.txt
+          code=$(awk '/^        versionCode = /{print $3}' app/build.gradle.kts)
+          version=$(awk '/^        versionName = /{print $3}' app/build.gradle.kts | tr -d '"')
+          test "$code" -gt 26
+          grep -F "package: name='com.raha.browser.tv' versionCode='$code' versionName='$version'" offline/manifest.txt
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" offline/
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'pull_request'
@@ -312,6 +315,7 @@ jobs:
           adb shell am start -W -n com.raha.browser.tv.qa/com.raha.browser.tv.MainActivity
           sleep 3
           adb install -r candidate/RahaBrowser-qa.apk
-          adb shell dumpsys package com.raha.browser.tv.qa | grep 'versionCode=32 '
+          code=$(awk '/^        versionCode = /{print $3}' app/build.gradle.kts)
+          adb shell dumpsys package com.raha.browser.tv.qa | grep "versionCode=$code "
           adb shell am force-stop com.raha.browser.tv.qa
           python tests/device.py
