@@ -8,7 +8,14 @@ public class SubtitleTimingTest {
         check(SubtitleTiming.shift(vtt,1000).contains("00:00:06.250 --> 00:00:08.100 align:start"));
         check(SubtitleTiming.shift(srt,0).equals(srt));
         check(SubtitleTiming.shift(srt,500).contains("سلام"));
-        System.out.println("5 subtitle timing assertions passed");
+        check(SubtitleTiming.decode(srt.getBytes(java.nio.charset.Charset.forName("windows-1256"))).equals(srt));
+        check(SubtitleTiming.decode(srt.getBytes(java.nio.charset.StandardCharsets.UTF_16)).equals(srt));
+        check(ChannelText.fold("شبكه يک ۱۲۳").equals(ChannelText.fold("شبکه یک 123")));
+        String entry="#EXTINF:-1 group-title=\"Radio, TV\",Station";
+        check(entry.substring(ChannelText.separator(entry)+1).equals("Station"));
+        check(ChannelText.newer("1.10.0","1.9.1"));
+        check(!ChannelText.newer("0.9.5","1.0.0"));
+        System.out.println("11 assertions passed");
     }
     private static void check(boolean value){if(!value)throw new AssertionError();}
 }

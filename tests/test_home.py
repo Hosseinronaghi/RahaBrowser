@@ -67,6 +67,14 @@ with sync_playwright() as p:
                     assert page.evaluate('sent.at(-1)') == {'action':'search', 'value':'Raha'}
                     page.evaluate('d=>RahaHomePage.render({...d,history:[]})', data)
                     assert page.locator('#recent').is_hidden()
+                    data["watch"] = [{"title": "Episode", "url":"0", "duration":5000, "position":2000}]
+                    page.evaluate('d=>RahaHomePage.render(d)',data)
+                    page.locator('#watch .card').click()
+                    assert page.evaluate("sent.at(-1)") == {"action":"watch","value":"0"}
+                    page.evaluate('d=>RahaHomePage.render({...d,private:true,shortcuts:false})',data)
+                    assert page.locator('#watch .card').count() == 0
+                    assert page.locator('#history .card').count() == 0
+                    assert page.locator('#quickSection').is_hidden()
                     cases.append(f'{width}/{lang}/{direction}/{theme}')
     browser.close()
 

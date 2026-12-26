@@ -68,6 +68,19 @@ public class MainActivity extends AppCompatActivity {
     private String detectedMediaUrl;
     private androidx.webkit.WebViewAssetLoader assets;
     private final java.util.Map<WebView,String> privateProfiles = new java.util.IdentityHashMap<>();
+    private PhoneLink link;
+    private boolean locked;
+    private boolean immersive;
+    private void immersive(boolean enabled){
+        immersive=enabled;
+        findViewById(R.id.toolbar).setVisibility(enabled?View.GONE:View.VISIBLE);
+        findViewById(R.id.secondaryToolbar).setVisibility(View.GONE);
+        progressBar.setVisibility(View.GONE);
+        var controller=androidx.core.view.WindowCompat.getInsetsController(getWindow(),webContainer);
+        if(enabled)controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+        else controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+        if(currentWeb()!=null)currentWeb().requestFocus();
+    }
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private String uiSignature;
@@ -112,8 +125,15 @@ public class MainActivity extends AppCompatActivity {
         bindToolbar();
         updateToolbarModes();
         String initial = getIntent() != null && getIntent().getData() != null ? getIntent().getDataString() : HOME_URL;
-        if(!restoreTabs())createTab(false,HOME_URL);
-        if(savedInstanceState==null&&safeNavigation(initial)&&!isHome(initial))loadInput(initial);
+        recreating=savedInstanceState!=null;
+        Runnable start=()->{
+            locked=false;
+            if(!restoreTabs())createTab(false,HOME_URL);
+            if(savedInstanceState==null&&safeNavigation(initial)&&!isHome(initial))loadInput(initial);
+        };
+        FamilyLock gate=new FamilyLock(this);
+        if(gate.enabled()){locked=true;gate.prompt(false,start,this::finish);}
+        else start.run();
     }
 
     private void applySavedTheme() {
@@ -143,6 +163,16 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.desktopButton).setOnClickListener(v->setDesktop(!desktopNow()));
         findViewById(R.id.themeButton).setOnClickListener(v->toggleTheme());
         findViewById(R.id.voiceButton).setOnClickListener(v->startVoice());
+        findViewById(R.id.pairPhone).setOnClickListener(v->{
+            if(link!=null&&link.connected()){link.close();v.setActivated(false);return;}
+            if(link!=null)link.close();
+            link=new PhoneLink(this,this::loadInput,this::goBack,()->{
+                WebView w=currentWeb();
+                if(w!=null)w.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.paused?v.play():v.pause())",null);
+            });
+            link.open();
+        });
+        findViewById(R.id.immersive).setOnClickListener(v->immersive(true));
         findViewById(R.id.playerButton).setOnClickListener(v->openDetectedMedia());
         findViewById(R.id.tabsButton).setOnClickListener(v->showTabsDialog());
         findViewById(R.id.privateButton).setOnClickListener(v->togglePrivateMode());
@@ -153,8 +183,8 @@ public class MainActivity extends AppCompatActivity {
         addressBar.setOnLongClickListener(v->{AddressKeyboard.show(this,addressBar.getText().toString(),this::loadInput);return true;});
         findViewById(R.id.keyboardButton).setOnClickListener(v->AddressKeyboard.show(this,addressBar.getText().toString(),this::loadInput));
         findViewById(R.id.moreButton).setOnClickListener(v->toggleSecondaryToolbar());
-        addressBar.setOnFocusChangeListener((v,has)->{if(has&&isHome(currentTab()==null?null:currentTab().url))addressBar.selectAll();});
-        addressBar.setOnEditorActionListener((v,id,e)->{if(id==EditorInfo.IME_ACTION_GO||id==EditorInfo.IME_ACTION_SEARCH||(e!=null&&e.getKeyCode()==KeyEvent.KEYCODE_ENTER)){loadInput(addressBar.getText().toString());return true;}return false;});
+        addressBar.setOnFocusChangeListener((v,has)->{if(has)addressBar.selectAll();});
+        addressBar.setOnEditorActionListener((v,id,e)->{if(id==EditorInfo.IME_ACTION_GO||id==EditorInfo.IME_ACTION_SEARCH||(e!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getKeyCode()==KeyEvent.KEYCODE_ENTER)){loadInput(addressBar.getText().toString());return true;}return false;});
     }
 
     private void createTab(boolean privateMode,String url){
@@ -168,7 +198,7 @@ public class MainActivity extends AppCompatActivity {
             WebViewCompat.setProfile(web, profile);
             privateProfiles.put(web, profile);
         }
-        web.setBackgroundColor(Color.TRANSPARENT); web.setFocusable(true); web.setFocusableInTouchMode(true); web.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+        web.setBackgroundColor(Color.TRANSPARENT); web.setFocusable(true); web.setFocusableInTouchMode(true);
         web.setOnTouchListener((v,event)->{ if ((event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE || event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) cursor.setVisibility(View.GONE); return false; });
         WebSettings ws=web.getSettings(); ws.setJavaScriptEnabled(true); ws.setDomStorageEnabled(true); ws.setDatabaseEnabled(true); ws.setMediaPlaybackRequiresUserGesture(false); ws.setAllowFileAccess(false); ws.setAllowContentAccess(false); ws.setAllowFileAccessFromFileURLs(false); ws.setAllowUniversalAccessFromFileURLs(false); ws.setBuiltInZoomControls(true); ws.setDisplayZoomControls(false); ws.setSupportMultipleWindows(true); ws.setJavaScriptCanOpenWindowsAutomatically(false); ws.setUseWideViewPort(true); ws.setLoadWithOverviewMode(true); ws.setTextZoom(settings.desktop()?90:100); ws.setUserAgentString(settings.desktop()?DESKTOP_UA:MOBILE_UA); ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); ws.setCacheMode(privateMode?WebSettings.LOAD_NO_CACHE:WebSettings.LOAD_DEFAULT); ws.setSaveFormData(!privateMode);
         cookieManager(web).setAcceptCookie(true); cookieManager(web).setAcceptThirdPartyCookies(web,!privateMode);
@@ -192,12 +222,12 @@ public class MainActivity extends AppCompatActivity {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             }
             @Override public void onHideCustomView(){hideFullscreen();}
-            @Override public void onProgressChanged(WebView view,int p){if(view!=currentWeb())return;progressBar.setProgress(p);progressBar.setVisibility(p>=100?View.GONE:View.VISIBLE);}
-            @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean gesture,android.os.Message resultMsg){if(!gesture||tabs.size()>=MAX_TABS)return false;WebView popup=new WebView(MainActivity.this);configureWebView(popup,privateMode);BrowserTab t=new BrowserTab(tabIds.getAndIncrement(),popup,privateMode);tabs.add(t);((WebView.WebViewTransport)resultMsg.obj).setWebView(popup);resultMsg.sendToTarget();switchToTab(tabs.size()-1);return true;}
+            @Override public void onProgressChanged(WebView view,int p){if(view!=currentWeb())return;progressBar.setProgress(p);progressBar.setVisibility(p>=100||immersive?View.GONE:View.VISIBLE);}
+            @Override public boolean onCreateWindow(WebView view,boolean dialog,boolean gesture,android.os.Message resultMsg){if(view!=currentWeb()||!gesture||tabs.size()>=MAX_TABS)return false;WebView popup=new WebView(MainActivity.this);configureWebView(popup,privateMode);BrowserTab t=new BrowserTab(tabIds.getAndIncrement(),popup,privateMode);tabs.add(t);((WebView.WebViewTransport)resultMsg.obj).setWebView(popup);resultMsg.sendToTarget();switchToTab(tabs.size()-1);return true;}
         });
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){String u=req.getUrl().toString();
-                if(isHome(view.getUrl()) && req.isForMainFrame() && "raha".equals(req.getUrl().getScheme())) {
+                if(view==currentWeb() && isHome(view.getUrl()) && req.isForMainFrame() && "raha".equals(req.getUrl().getScheme())) {
                     handleHomeAction(req.getUrl().getHost(),req.getUrl().getQueryParameter("value"));return true;
                 }
                 if(req.isForMainFrame()&&req.hasGesture()&&isPlayableUrl(u)&&view==currentWeb()){detectedMediaUrl=u;openPlayer(u,view.getUrl());return true;}
@@ -211,7 +241,7 @@ public class MainActivity extends AppCompatActivity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest req){WebResourceResponse local=assets.shouldInterceptRequest(req.getUrl());if(local!=null)return local;
                 String u=req.getUrl().toString();if(isPlayableUrl(u)&&!req.getUrl().getPath().toLowerCase(Locale.ROOT).matches(".*[.](ts|m2ts|aac)$"))runOnUiThread(()->{BrowserTab t=findTab(view);if(t!=null){t.mediaUrl=u;if(t==currentTab())detectedMediaUrl=u;}});return null;}
-            @Override public void onPageFinished(WebView view,String url){BrowserTab t=findTab(view);if(t==null)return;t.url=url;t.title=isHome(url)?getString(R.string.home_title):(view.getTitle()==null||view.getTitle().isBlank()?shortUrl(url):view.getTitle());if(t==currentTab()){adjustWebBounds(view,url);updateToolbarModes();addressBar.setText(isHome(url)?FRIENDLY_HOME:url);updateFavoriteIcon();}if(!t.privateMode&&!isHome(url))store.addHistory(t.title,url);persistTabs();if(isHome(url))injectHome(view);else { injectViewportMode(view); injectVideoDetector(view); }}
+            @Override public void onPageFinished(WebView view,String url){BrowserTab t=findTab(view);if(t==null||!safeNavigation(url)||!url.equals(view.getUrl()))return;t.url=url;t.title=isHome(url)?getString(R.string.home_title):(view.getTitle()==null||view.getTitle().isBlank()?shortUrl(url):view.getTitle());if(t==currentTab()){adjustWebBounds(view,url);updateToolbarModes();if(!addressBar.hasFocus())addressBar.setText(isHome(url)?FRIENDLY_HOME:url);updateFavoriteIcon();}if(!t.privateMode&&!isHome(url))store.addHistory(t.title,url);persistTabs();if(t!=currentTab())pauseWeb(view);if(isHome(url))injectHome(view);else { injectViewportMode(view); injectVideoDetector(view); }}
         });
         web.setOnGenericMotionListener((v,event)->{if((event.getSource()&InputDevice.SOURCE_MOUSE)==InputDevice.SOURCE_MOUSE)cursor.setVisibility(View.GONE);return false;});
     }
@@ -220,15 +250,39 @@ public class MainActivity extends AppCompatActivity {
     private void injectHome(WebView web){
         try{
             JSONObject o=new JSONObject(); o.put("lang",currentLanguageIsPersian()?"fa":"en"); o.put("dir",resolvedRtl()?"rtl":"ltr"); o.put("theme",resolvedTheme()); o.put("favorites",entriesJson(store.favorites())); BrowserTab tab=findTab(web);o.put("history",tab!=null&&tab.privateMode?new org.json.JSONArray():entriesJson(store.history()));
+            if(tab!=null&&!tab.privateMode&&settings.flag("player_resume",true)){
+                JSONArray watch=new MediaHistory(this).list(),safe=new JSONArray();
+                for(int i=0;i<watch.length();i++){
+                    JSONObject item=watch.getJSONObject(i);
+                    safe.put(new JSONObject().put("url",String.valueOf(i)).put("title",item.optString("title"))
+                        .put("position",item.optLong("position")).put("duration",item.optLong("duration")));
+                }
+                o.put("watch",safe);
+            }
+            o.put("private",tab!=null&&tab.privateMode);
+            o.put("shortcuts",settings.flag("shortcuts",true));
+            o.put("recent",settings.flag("recent",true));
+            o.put("pins",settings.flag("pins",true));
             web.evaluateJavascript("window.RahaHomePage&&RahaHomePage.render("+o+");",null);
         }catch(Exception ignored){}
     }
     private JSONArray entriesJson(List<BrowserStore.Entry> list)throws Exception{JSONArray a=new JSONArray();for(BrowserStore.Entry e:list){JSONObject o=new JSONObject();o.put("title",e.title());o.put("url",e.url());a.put(o);}return a;}
-    private void handleHomeAction(String action,String value){switch(action){case"open"->loadInput(value);case"search"->loadInput(value);case"keyboard"->AddressKeyboard.show(this,value,this::loadInput);case"voice"->startVoice();case"newtab"->createTab(false,HOME_URL);case"files"->startActivity(new Intent(this,LocalMediaActivity.class));case"iptv"->startActivity(new Intent(this,IptvActivity.class));case"settings"->startActivity(new Intent(this,SettingsActivity.class));}}
+    private void handleHomeAction(String action,String value){switch(action){case"watch"->continueWatching(value);case"open"->loadInput(value);case"search"->loadInput(value);case"keyboard"->AddressKeyboard.show(this,value,this::loadInput);case"voice"->startVoice();case"newtab"->createTab(false,HOME_URL);case"files"->startActivity(new Intent(this,LocalMediaActivity.class));case"iptv"->startActivity(new Intent(this,IptvActivity.class));case"settings"->startActivity(new Intent(this,SettingsActivity.class));}}
 
+    private void continueWatching(String value){
+        if(currentTab()==null||currentTab().privateMode)return;
+        try{
+            JSONObject item=new MediaHistory(this).list().getJSONObject(Integer.parseInt(value));
+            String url=item.getString("url");
+            if(safeNavigation(url))openPlayer(url,null);
+            else if(url.startsWith("content://")||url.startsWith("file:///"))
+                startActivity(new Intent(this,PlayerActivity.class).putExtra(PlayerActivity.EXTRA_URL,url)
+                    .putExtra(PlayerActivity.EXTRA_TITLE,item.optString("title")));
+        }catch(Exception e){Toast.makeText(this,R.string.no_media,Toast.LENGTH_SHORT).show();}
+    }
     private void injectVideoDetector(WebView web){String js="javascript:(function(){try{function s(u){if(u&&typeof u==='string'&&!u.startsWith('blob:'))RahaVideo.onVideoFound(u);}document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src));if(window.jwplayer){try{for(var i=0;i<8;i++){var j=window.jwplayer(i);if(j&&j.getPlaylistItem){var p=j.getPlaylistItem();if(p){s(p.file);(p.sources||[]).forEach(x=>s(x.file));}}}}catch(e){}}if(!window.__rahaWatch){var timer;window.__rahaWatch=new MutationObserver(function(){if(timer)return;timer=setTimeout(function(){timer=null;document.querySelectorAll('video,source').forEach(v=>s(v.currentSrc||v.src));},300);});window.__rahaWatch.observe(document.documentElement,{childList:true,subtree:true,attributeFilter:['src']});}}catch(e){}})();";web.evaluateJavascript(js,null);}
 
-    private void switchToTab(int index){if(index<0||index>=tabs.size())return;BrowserTab old=currentTab();if(old!=null&&old.webView!=null)pauseWeb(old.webView);webContainer.removeAllViews();currentTabIndex=index;BrowserTab selected=tabs.get(index);boolean lazy=selected.webView==null;if(lazy){selected.webView=new WebView(this);configureWebView(selected.webView,selected.privateMode);}WebView web=selected.webView;if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);webContainer.addView(web,new FrameLayout.LayoutParams(-1,-1));web.onResume();adjustWebBounds(web,tabs.get(index).url);addressBar.setText(isHome(tabs.get(index).url)?FRIENDLY_HOME:tabs.get(index).url);web.requestFocus();detectedMediaUrl=tabs.get(index).mediaUrl;updateFavoriteIcon();updateToolbarModes();if(lazy){prepareMode(web,selected.url);web.loadUrl(selected.url);}}
+    private void switchToTab(int index){if(index<0||index>=tabs.size())return;if(index==currentTabIndex)return;cursor.setVisibility(View.GONE);BrowserTab old=currentTab();if(old!=null&&old.webView!=null)pauseWeb(old.webView);webContainer.removeAllViews();currentTabIndex=index;BrowserTab selected=tabs.get(index);boolean lazy=selected.webView==null;if(lazy){selected.webView=new WebView(this);configureWebView(selected.webView,selected.privateMode);}WebView web=selected.webView;if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);webContainer.addView(web,new FrameLayout.LayoutParams(-1,-1));web.onResume();adjustWebBounds(web,tabs.get(index).url);addressBar.setText(isHome(tabs.get(index).url)?FRIENDLY_HOME:tabs.get(index).url);web.requestFocus();detectedMediaUrl=tabs.get(index).mediaUrl;updateFavoriteIcon();updateToolbarModes();if(lazy){prepareMode(web,selected.url);web.loadUrl(selected.url);}else if(isHome(web.getUrl()))injectHome(web);}
     @Nullable private BrowserTab currentTab(){return currentTabIndex>=0&&currentTabIndex<tabs.size()?tabs.get(currentTabIndex):null;}
     @Nullable private WebView currentWeb(){BrowserTab t=currentTab();return t==null?null:t.webView;}
 
@@ -259,7 +313,7 @@ public class MainActivity extends AppCompatActivity {
     private void showHome(){WebView w=currentWeb();if(w!=null){prepareMode(w,HOME_URL);w.loadUrl(HOME_URL);}}
     private boolean isHome(String u){return u!=null&&(u.equals(HOME_URL)||u.startsWith(HOME_URL+"#")||u.equals(FRIENDLY_HOME));}
 
-    private void loadInput(String input){String v=input==null?"":input.trim();if(v.isEmpty()||v.equals(FRIENDLY_HOME)){showHome();return;}String u;if(v.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*"))u=v;else if(v.contains(".")&&!v.contains(" "))u="https://"+v;else u="https://www.google.com/search?q="+Uri.encode(v);WebView w=currentWeb();if(isPlayableUrl(u)){openPlayer(u,null);return;}if(w!=null&&safeNavigation(u)){prepareMode(w,u);w.loadUrl(u);}}
+    private void loadInput(String input){String v=input==null?"":input.trim();if(v.isEmpty()||v.equals(FRIENDLY_HOME)){showHome();return;}String u;if(v.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*"))u=v;else if(v.contains(".")&&!v.contains(" "))u="https://"+v;else u="https://www.google.com/search?q="+Uri.encode(v);WebView w=currentWeb();if(isPlayableUrl(u)){openPlayer(u,null);return;}if(w!=null&&safeNavigation(u)){w.requestFocus();prepareMode(w,u);w.loadUrl(u);}}
     private void toggleFavorite(){BrowserTab t=currentTab();if(t==null||isHome(t.url))return;if(t.privateMode){new TvDialog(this).setMessage(R.string.private_favorite_confirm).setPositiveButton(android.R.string.ok,(d,w)->{store.toggleFavorite(t.title,t.url);updateFavoriteIcon();}).setNegativeButton(android.R.string.cancel,null).show();return;}store.toggleFavorite(t.title,t.url);updateFavoriteIcon();}
     private void updateFavoriteIcon(){ImageButton b=findViewById(R.id.favoriteButton);BrowserTab t=currentTab();b.setImageResource(t!=null&&store.isFavorite(t.url)?R.drawable.ic_star:R.drawable.ic_star_empty);b.setAlpha(t!=null&&store.isFavorite(t.url)?1f:.72f);}
     private boolean desktopFor(WebView view,String url){
@@ -300,7 +354,6 @@ public class MainActivity extends AppCompatActivity {
         String next="dark".equals(resolvedTheme())?"light":"dark";
         settings.put("theme",next);
         AppCompatDelegate.setDefaultNightMode("light".equals(next)?AppCompatDelegate.MODE_NIGHT_NO:AppCompatDelegate.MODE_NIGHT_YES);
-        recreate();
     }
 
     private void updateToolbarModes(){
@@ -322,7 +375,7 @@ public class MainActivity extends AppCompatActivity {
     private void togglePrivateMode(){
         BrowserTab old=currentTab();
         if(old==null)return;
-        String url=old.url==null?HOME_URL:old.url;
+        String url=safeNavigation(old.url)?old.url:HOME_URL;
         boolean target=!old.privateMode;
         if(!target)url=HOME_URL;
         if(target&&!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)){
@@ -350,13 +403,45 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openDetectedMedia(){if(detectedMediaUrl==null||detectedMediaUrl.isBlank()){WebView w=currentWeb();if(w!=null)injectVideoDetector(w);Toast.makeText(this,R.string.no_media_detected,Toast.LENGTH_SHORT).show();return;}openPlayer(detectedMediaUrl,currentTab()==null?null:currentTab().url);}
-    private void openPlayer(String url,String referer){Intent i=new Intent(this,PlayerActivity.class);i.putExtra(PlayerActivity.EXTRA_URL,url);i.putExtra(PlayerActivity.EXTRA_REFERER,referer);i.putExtra(PlayerActivity.EXTRA_USER_AGENT,currentWeb()==null?MOBILE_UA:currentWeb().getSettings().getUserAgentString());i.putExtra(PlayerActivity.EXTRA_MAX_HEIGHT,settings.preferredHeight());i.putExtra("private",currentTab()!=null&&currentTab().privateMode);String c=currentWeb()==null?null:cookieManager(currentWeb()).getCookie(url);if(c!=null)i.putExtra(PlayerActivity.EXTRA_COOKIE,c);for(BrowserTab t:tabs)if(t.webView!=null)pauseWeb(t.webView);startActivity(i);}
+    private static final String NEXT_SCRIPT="""
+        (function(){
+          const link=document.querySelector('a[rel~=next],link[rel~=next],a[data-next-episode],a.next-episode');
+          if(link && link.href){
+            const u=new URL(link.href,location.href);
+            if(u.origin===location.origin&&u.href!==location.href&&/^https?:$/.test(u.protocol))return u.href;
+          }
+          return '';
+        })()
+        """;
+    private String nextEpisode;
+    private long sourceTab;
+    private String sourcePage;
+    private final ActivityResultLauncher<Intent> playback=registerForActivityResult(
+        new ActivityResultContracts.StartActivityForResult(),result->{
+            BrowserTab tab=currentTab();
+            if(result.getResultCode()==RESULT_OK&&result.getData()!=null&&result.getData().getBooleanExtra("next",false)
+                &&tab!=null&&tab.id==sourceTab&&sourcePage!=null&&sourcePage.equals(tab.webView.getUrl())&&safeNavigation(nextEpisode))
+                loadInput(nextEpisode);
+            nextEpisode=null;
+        });
+    private void openPlayer(String url,String referer){
+        WebView web=currentWeb();
+        if(web==null||!safeNavigation(referer)||isHome(referer)){launchPlayer(url,referer,null);return;}
+        web.evaluateJavascript(NEXT_SCRIPT,value->{
+            if(web!=currentWeb()||!referer.equals(web.getUrl())||isFinishing()||isDestroyed())return;
+            String target=null;
+            try{target=new JSONArray("["+value+"]").optString(0);}catch(Exception ignored){}
+            launchPlayer(url,referer,safeNavigation(target)?target:null);
+        });
+    }
+    private void launchPlayer(String url,String referer,String next){
+        nextEpisode=next;sourcePage=referer;sourceTab=currentTab().id;Intent i=new Intent(this,PlayerActivity.class);i.putExtra(PlayerActivity.EXTRA_URL,url);i.putExtra(PlayerActivity.EXTRA_REFERER,referer);i.putExtra(PlayerActivity.EXTRA_USER_AGENT,currentWeb()==null?MOBILE_UA:currentWeb().getSettings().getUserAgentString());i.putExtra(PlayerActivity.EXTRA_MAX_HEIGHT,settings.preferredHeight());i.putExtra("private",currentTab()!=null&&currentTab().privateMode);String c=currentWeb()==null?null:cookieManager(currentWeb()).getCookie(url);if(c!=null)i.putExtra(PlayerActivity.EXTRA_COOKIE,c);for(BrowserTab t:tabs)if(t.webView!=null)pauseWeb(t.webView);i.putExtra("web_next",next!=null);playback.launch(i);}
     private boolean isPlayableUrl(String u){if(!safeNavigation(u)||isHome(u))return false;String x=Uri.parse(u).getPath();return x!=null&&x.toLowerCase(Locale.ROOT).matches(".*\\.(m3u8|mpd|mp4|m4v|webm|mkv|mp3|aac|m4a|flac|ogg|wav|ts|m2ts)$");}
 
     private void startVoice(){try{Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);String l=settings.voiceLanguage();if("auto".equals(l))l=currentLanguageIsPersian()?"fa-IR":"en-US";i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,l);i.putExtra(RecognizerIntent.EXTRA_PROMPT,getString(R.string.voice_prompt));voiceLauncher.launch(i);}catch(ActivityNotFoundException e){Toast.makeText(this,R.string.voice_unavailable,Toast.LENGTH_LONG).show();}}
     private void handleVoice(String phrase){if(!settings.voiceCommands()){loadInput(phrase);return;}VoiceCommandHandler.Result r=VoiceCommandHandler.parse(phrase);switch(r.action()){case SEARCH->loadInput(r.query());case HOME->showHome();case BACK->goBack();case FORWARD->{WebView w=currentWeb();if(w!=null&&w.canGoForward())w.goForward();}case RELOAD->{WebView w=currentWeb();if(w!=null)w.reload();}case NEW_TAB->createTab(false,HOME_URL);case CLOSE_TAB->closeCurrentTab();case PRIVATE->togglePrivateMode();case SETTINGS->startActivity(new Intent(this,SettingsActivity.class));case LIGHT->{settings.put("theme","light");recreate();}case DARK->{settings.put("theme","dark");recreate();}case DESKTOP->setDesktop(true);case MOBILE->setDesktop(false);case YOUTUBE->loadInput("https://www.youtube.com");case GOOGLE->loadInput("https://www.google.com");case SOUNDCLOUD->loadInput("https://soundcloud.com");case CHATGPT->loadInput("https://chatgpt.com");case IPTV->startActivity(new Intent(this,IptvActivity.class));case FILES->startActivity(new Intent(this,LocalMediaActivity.class));case PLAY,PAUSE->{WebView w=currentWeb();if(w!=null)w.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v."+(r.action()==VoiceCommandHandler.Action.PLAY?"play()":"pause()")+";})",null);}case FULLSCREEN->{WebView w=currentWeb();if(w!=null)w.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&v.requestFullscreen)v.requestFullscreen();})()",null);}default->Toast.makeText(this,R.string.command_not_available,Toast.LENGTH_SHORT).show();}}
 
-    private void goBack(){if(fullscreenView!=null){hideFullscreen();return;}WebView w=currentWeb();if(w!=null&&w.canGoBack())w.goBack();else if(tabs.size()>1)closeCurrentTab();else new TvDialog(this).setMessage(R.string.exit_confirm).setPositiveButton(R.string.exit,(d,x)->finish()).setNegativeButton(android.R.string.cancel,null).show();}
+    private void goBack(){if(fullscreenView!=null){hideFullscreen();return;}if(immersive){immersive(false);return;}WebView w=currentWeb();if(w!=null&&w.canGoBack())w.goBack();else if(tabs.size()>1)closeCurrentTab();else new TvDialog(this).setMessage(R.string.exit_confirm).setPositiveButton(R.string.exit,(d,x)->finish()).setNegativeButton(android.R.string.cancel,null).show();}
 
     @Override protected void onResume(){super.onResume();if(settings==null||cursor==null)return;
         String signature=settings.language()+settings.direction()+settings.theme();
@@ -364,11 +449,12 @@ public class MainActivity extends AppCompatActivity {
         cursor.setSpeed(settings.pointerSpeed());applyDirection(findViewById(R.id.root));updateToolbarModes();
         WebView w=currentWeb();if(w!=null){w.onResume();if(isHome(w.getUrl()))injectHome(w);}
     }
-    @Override protected void onPause(){persistTabs();for(BrowserTab t:tabs)if(t.webView!=null)pauseWeb(t.webView);super.onPause();}
+    @Override protected void onPause(){if(link!=null)link.close();persistTabs();for(BrowserTab t:tabs)if(t.webView!=null)pauseWeb(t.webView);super.onPause();}
     @Override protected void onDestroy(){webContainer.removeAllViews();for(BrowserTab t:tabs)if(t.webView!=null)disposeWeb(t.webView);super.onDestroy();}
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getData()!=null)loadInput(intent.getDataString());}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(locked)return;setIntent(intent);if(intent.getData()!=null)loadInput(intent.getDataString());}
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         if(e.getAction()==KeyEvent.ACTION_DOWN){
+            if(e.getKeyCode()==KeyEvent.KEYCODE_F11&&fullscreenView==null){if(e.getRepeatCount()==0)immersive(!immersive);return true;}
             if(e.isCtrlPressed()&&(e.getKeyCode()==KeyEvent.KEYCODE_L||e.getKeyCode()==KeyEvent.KEYCODE_K)){addressBar.requestFocus();addressBar.selectAll();return true;}
             if(e.isCtrlPressed()&&e.getKeyCode()==KeyEvent.KEYCODE_R){WebView w=currentWeb();if(w!=null)w.reload();return true;}
             if(e.isAltPressed()&&e.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT){goBack();return true;}
@@ -406,9 +492,10 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 }
             }
-            if(webFocused){float step=cursor.speed();WebView w=currentWeb();switch(e.getKeyCode()){
+            if(webFocused){float step=cursor.speed()*Math.min(2.5f,1+e.getRepeatCount()*.06f);WebView w=currentWeb();switch(e.getKeyCode()){
                 case KeyEvent.KEYCODE_MEDIA_NEXT,KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                     if(w!=null&&e.getRepeatCount()==0){
+                        if(e.getKeyCode()==KeyEvent.KEYCODE_MEDIA_NEXT){w.evaluateJavascript("var target="+NEXT_SCRIPT+";if(target)location.assign(target);",null);return true;}
                         String rel=e.getKeyCode()==KeyEvent.KEYCODE_MEDIA_NEXT?"next":"prev";
                         w.evaluateJavascript("(function(){if(!document.querySelector('video,audio'))return;var a=document.querySelector('a[rel~="+rel+"],link[rel~="+rel+"]');if(a&&a.href){var u=new URL(a.href,location.href);if(u.origin===location.origin&&/^https?:$/.test(u.protocol))location.assign(u.href);}})()",null);
                     }
@@ -419,9 +506,9 @@ public class MainActivity extends AppCompatActivity {
                 case KeyEvent.KEYCODE_PAGE_DOWN,KeyEvent.KEYCODE_CHANNEL_DOWN -> {if(w!=null)w.scrollBy(0,360);return true;}
                 case KeyEvent.KEYCODE_DPAD_LEFT-> {cursor.setVisibility(View.VISIBLE);cursor.move(-step,0);return true;}
                 case KeyEvent.KEYCODE_DPAD_RIGHT-> {cursor.setVisibility(View.VISIBLE);cursor.move(step,0);return true;}
-                case KeyEvent.KEYCODE_DPAD_UP-> {cursor.setVisibility(View.VISIBLE);if(cursor.getCursorY()<30&&w!=null){if(w.getScrollY()>0)w.scrollBy(0,-220);else{cursor.setVisibility(View.GONE);findViewById(R.id.homeButton).requestFocus();}}else cursor.move(0,-step);return true;}
+                case KeyEvent.KEYCODE_DPAD_UP-> {cursor.setVisibility(View.VISIBLE);if(cursor.getCursorY()<30&&w!=null){if(w.getScrollY()>0)w.scrollBy(0,-220);else{if(immersive)immersive(false);cursor.setVisibility(View.GONE);findViewById(R.id.homeButton).requestFocus();}}else cursor.move(0,-step);return true;}
                 case KeyEvent.KEYCODE_DPAD_DOWN-> {cursor.setVisibility(View.VISIBLE);if(cursor.getCursorY()>cursor.getHeight()-80&&w!=null)w.scrollBy(0,220);else cursor.move(0,step);return true;}
-                case KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER-> {clickCursor();return true;}
+                case KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER-> {if(e.getRepeatCount()==0)clickCursor();return true;}
             }}
         }
         return super.dispatchKeyEvent(e);
@@ -443,8 +530,8 @@ public class MainActivity extends AppCompatActivity {
         web.setLayoutParams(params);
     }
     private boolean safeNavigation(String url){
-        if(url==null)return false;
-        Uri u=Uri.parse(url);return ("https".equals(u.getScheme())||"http".equals(u.getScheme()))&&u.getHost()!=null;
+        if(url==null||url.length()>8192)return false;
+        Uri u=Uri.parse(url);return ("https".equals(u.getScheme())||"http".equals(u.getScheme()))&&u.getHost()!=null&&!u.getHost().isBlank()&&u.getUserInfo()==null;
     }
     private CookieManager cookieManager(WebView web){
         return privateProfiles.containsKey(web)?WebViewCompat.getProfile(web).getCookieManager():CookieManager.getInstance();
@@ -456,8 +543,19 @@ public class MainActivity extends AppCompatActivity {
         if(profile!=null)try{androidx.webkit.ProfileStore.getInstance().deleteProfile(profile);}catch(RuntimeException ignored){}
     }
     private void pauseWeb(WebView web){web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v.pause()})",null);web.onPause();}
-    private void hideFullscreen(){if(fullscreenView!=null)androidx.core.view.WindowCompat.getInsetsController(getWindow(),fullscreenView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars());if(fullscreenView==null)return;((FrameLayout)findViewById(R.id.root)).removeView(fullscreenView);fullscreenView=null;if(fullscreenCallback!=null)fullscreenCallback.onCustomViewHidden();fullscreenCallback=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level<android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW||level==TRIM_MEMORY_UI_HIDDEN)return;
+        for(BrowserTab t:tabs){
+            if(t==currentTab()||t.privateMode||t.webView==null||!safeNavigation(t.url))continue;
+            WebView old=t.webView;
+            t.webView=null;t.mediaUrl=null;
+            disposeWeb(old);
+        }
+    }
+    private void hideFullscreen(){if(fullscreenView!=null&&!immersive)androidx.core.view.WindowCompat.getInsetsController(getWindow(),fullscreenView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars());if(fullscreenView==null)return;((FrameLayout)findViewById(R.id.root)).removeView(fullscreenView);fullscreenView=null;if(fullscreenCallback!=null)fullscreenCallback.onCustomViewHidden();fullscreenCallback=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     private void persistTabs(){
+        if(locked)return;
         JSONArray urls=new JSONArray();
         int active=0;
         for(BrowserTab tab:tabs){
@@ -469,8 +567,9 @@ public class MainActivity extends AppCompatActivity {
         }
         getSharedPreferences("browser_tabs",MODE_PRIVATE).edit().putString("urls",urls.toString()).putInt("active",active).apply();
     }
+    private boolean recreating;
     private boolean restoreTabs(){
-        if(!settings.restoreTabs())return false;
+        if(!settings.restoreTabs()&&!recreating)return false;
         var prefs=getSharedPreferences("browser_tabs",MODE_PRIVATE);
         try{
             JSONArray urls=new JSONArray(prefs.getString("urls","[]"));

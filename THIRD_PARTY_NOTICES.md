@@ -1,9 +1,7 @@
 # Third-party notices
 
-## Mozilla GeckoView
+This app uses the system Android WebView, not a bundled browser engine.
 
-This application embeds Mozilla GeckoView. GeckoView is licensed under the Mozilla Public License 2.0.
-Source and licensing information: https://mozilla.github.io/geckoview/
-
-The application name, icon and store listing must not imply that Mozilla endorses this application.
-“Firefox” and the Firefox logo are Mozilla trademarks and are not used by this project.
+* AndroidX (including WebKit, DocumentFile, AppCompat and Media3), OkHttp and ZXing Core: Apache License 2.0. https://www.apache.org/licenses/LICENSE-2.0
+* Vazirmatn: SIL Open Font License 1.1; see app/src/main/assets/fonts/OFL.txt.
+* The app does not redistribute JW Player. Website-provided players and third-party playlists remain external.

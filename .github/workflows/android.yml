@@ -113,7 +113,7 @@ jobs:
           src=app/src/main/java/com/raha/browser/tv
           classes="$RUNNER_TEMP/player-tests"
           mkdir -p "$classes"
-          javac -encoding UTF-8 -d "$classes" "$src/EpisodeOrder.java" "$src/SubtitleTiming.java" tests/{EpisodeOrder,SubtitleTiming}Test.java
+          javac -encoding UTF-8 -d "$classes" "$src/EpisodeOrder.java" "$src/SubtitleTiming.java" "$src/ChannelText.java" tests/{EpisodeOrder,SubtitleTiming}Test.java
           java -cp "$classes" com.raha.browser.tv.EpisodeOrderTest
           java -cp "$classes" com.raha.browser.tv.SubtitleTimingTest
 
@@ -172,6 +172,20 @@ jobs:
             echo "RAHA_KEY_PASSWORD=$key_pass"
           } >> "$GITHUB_ENV"
 
+      - name: Checkout build 26 for upgrade test
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v5
+        with:
+          ref: 64ad1a2e21f9b82ad0d863882d2a2c31eb4d63f7
+          path: baseline26
+          persist-credentials: false
+      - name: Build QA upgrade baseline
+        if: github.event_name == 'pull_request'
+        run: |
+          gradle -p baseline26 --no-daemon :app:assembleCompact
+          mkdir -p release-files
+          cp baseline26/app/build/outputs/apk/compact/*.apk release-files/base26.apk
+
       - name: Build universal APK
         shell: bash
         run: |
@@ -191,6 +205,12 @@ jobs:
           gradle --no-daemon :app:assembleRelease
           mkdir offline
           cp app/build/outputs/apk/release/*-unsigned.apk offline/RahaBrowser-unsigned.apk
+          test "$(stat -c %s offline/RahaBrowser-unsigned.apk)" -lt 5242880
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging offline/RahaBrowser-unsigned.apk > offline/manifest.txt
+          code=$(awk '/^        versionCode = /{print $3}' app/build.gradle.kts)
+          version=$(awk '/^        versionName = /{print $3}' app/build.gradle.kts | tr -d '"')
+          test "$code" -gt 26
+          grep -F "package: name='com.raha.browser.tv' versionCode='$code' versionName='$version'" offline/manifest.txt
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" offline/
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'pull_request'
@@ -219,7 +239,7 @@ jobs:
           esac
           test "$id" = "$expected_id"
           version_code="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/.*versionCode='\([0-9]*\)'.*/\1/p")"
-          test "$version_code" -ge 26
+          test "$version_code" -gt 26
           test "$TRACK" = "$RAHA_SIGNING_MODE"
           if [[ "$RAHA_SIGNING_MODE" != qa ]]; then
             actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release-files/SIGNATURE.txt)"
@@ -247,7 +267,7 @@ jobs:
   smoke:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - name: Boot Android and test the packaged APK
@@ -281,7 +301,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for i in {1..70}; do
+          for i in {1..115}; do
             if gh run download "$GITHUB_RUN_ID" --name RahaBrowser-qa --dir candidate; then exit 0; fi
             sleep 5
           done
@@ -290,6 +310,12 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           trap 'adb emu kill || true' EXIT
-          adb install candidate/RahaBrowser-qa.apk
+          adb install candidate/base26.apk
+          adb shell dumpsys package com.raha.browser.tv.qa | grep 'versionCode=26 '
+          adb shell am start -W -n com.raha.browser.tv.qa/com.raha.browser.tv.MainActivity
+          sleep 3
           adb install -r candidate/RahaBrowser-qa.apk
+          code=$(awk '/^        versionCode = /{print $3}' app/build.gradle.kts)
+          adb shell dumpsys package com.raha.browser.tv.qa | grep "versionCode=$code "
+          adb shell am force-stop com.raha.browser.tv.qa
           python tests/device.py

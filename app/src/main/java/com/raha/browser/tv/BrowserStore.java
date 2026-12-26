@@ -29,12 +29,12 @@ final class BrowserStore {
         write("history", list, 10);
     }
     void clearHistory() { prefs.edit().remove("history").apply(); }
-    private boolean isPublicWebUrl(String url) { return url != null && (url.startsWith("https://") || url.startsWith("http://")); }
+    private boolean isPublicWebUrl(String url) { return url != null && !url.startsWith(MainActivity.HOME_URL) && url.length()<=8192 && (url.startsWith("https://") || url.startsWith("http://")); }
     private List<Entry> read(String key, int max) {
         List<Entry> out = new ArrayList<>();
-        try { JSONArray a = new JSONArray(prefs.getString(key, "[]")); for (int i=0;i<Math.min(a.length(),max);i++){ JSONObject o=a.getJSONObject(i); out.add(new Entry(o.optString("title"),o.optString("url"))); }} catch(Exception ignored){}
+        try { JSONArray a = new JSONArray(prefs.getString(key, "[]")); for (int i=0;i<Math.min(a.length(),max);i++){ JSONObject o=a.getJSONObject(i); if(isPublicWebUrl(o.optString("url")))out.add(new Entry(o.optString("title"),o.optString("url"))); }} catch(Exception ignored){}
         return out;
     }
     private void write(String key,List<Entry> list,int max){ JSONArray a=new JSONArray(); try{ for(int i=0;i<Math.min(list.size(),max);i++){ JSONObject o=new JSONObject();o.put("title",list.get(i).title());o.put("url",list.get(i).url());a.put(o);} }catch(Exception ignored){} prefs.edit().putString(key,a.toString()).apply(); }
-    private String cleanTitle(String title,String url){ return title==null||title.isBlank()?url:title; }
+    private String cleanTitle(String title,String url){ return title==null||title.isBlank()?url:title.substring(0,Math.min(512,title.length())); }
 }

@@ -92,7 +92,17 @@ public class IptvActivity extends AppCompatActivity {
         b.setImageResource(active!=null&&favorites.contains(key(active))?R.drawable.ic_star:R.drawable.ic_star_empty);
     }
     private record Playlist(List<Channel> channels,boolean hls,String guide) {}
-    private boolean fullScreen,retriedLive;
+    private boolean fullScreen;
+    private PlaybackHealth health;
+    private String digits="",replacing,submitted;
+    private final Runnable tune=()->{
+        if(digits.isEmpty())return;
+        int n=Integer.parseInt(digits)-1;digits="";
+        if(n>=0&&n<visibleChannels.size()){
+            play(visibleChannels.get(n));
+            ((ListView)findViewById(R.id.channelList)).setSelection(n);
+        }else Toast.makeText(this,R.string.tv_empty,Toast.LENGTH_SHORT).show();
+    };
     private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(java.time.Duration.ofSeconds(20)).readTimeout(java.time.Duration.ofSeconds(30)).followSslRedirects(false).build();
     private final ActivityResultLauncher<String[]> filePicker = registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::loadFile);
 
@@ -115,7 +125,7 @@ public class IptvActivity extends AppCompatActivity {
                 row.setTypeface(FontManager.vazirmatn(getContext()));
                 Channel station=visibleChannels.get(index);
                 icons.bind(row,station.logo());
-                row.setText((station.equals(active)?"▶  ":"")+(favorites.contains(key(station))?"★  ":"")+getItem(index));
+                row.setText((station.equals(active)?"▶  ":"")+(index+1)+"   "+(favorites.contains(key(station))?"★  ":"")+getItem(index));
                 return row;
             }
         };
@@ -137,14 +147,13 @@ public class IptvActivity extends AppCompatActivity {
         channelList.setOnItemLongClickListener((parent,v,index,id)->{star(visibleChannels.get(index));return true;});
 
         player = new ExoPlayer.Builder(this,new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
-            .setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(8000,25000,1000,2200).setTargetBufferBytes(32*1024*1024).setPrioritizeTimeOverSizeThresholds(false).build()).build();
+            .setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).setLoadControl(PlaybackHealth.buffers(this,true)).build();
+        health=new PlaybackHealth(player);
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setMaxVideoSize(Integer.MAX_VALUE,new AppSettings(this).preferredHeight()>0?new AppSettings(this).preferredHeight():Integer.MAX_VALUE).build());
         player.addListener(new androidx.media3.common.Player.Listener(){
             @Override public void onPlayerError(androidx.media3.common.PlaybackException e){
                 if(isDestroyed()||isFinishing())return;
-                if(e.errorCode==androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW&&!retriedLive){
-                    retriedLive=true;player.seekToDefaultPosition();player.prepare();return;
-                }
+                if(health.recover(e))return;
                 new TvDialog(IptvActivity.this).setMessage(getString(R.string.playback_failed,e.getErrorCodeName()))
                     .setPositiveButton(R.string.retry_play,(d,i)->{player.prepare();player.play();})
                     .setNegativeButton(android.R.string.cancel,null).show();
@@ -154,7 +163,7 @@ public class IptvActivity extends AppCompatActivity {
         channelsPanel=findViewById(R.id.channelsPanel);
         chrome=new PlayerChrome(this,playerView,findViewById(R.id.iptvToolbar),findViewById(R.id.channelsPanel),new AppSettings(this).number("player_hide",3000));
         findViewById(R.id.iptvFullscreen).setOnClickListener(v->setFullscreen(!fullScreen));
-        playerView.setKeepScreenOn(true);
+        playerView.setKeepScreenOn(false);
         if(playerView.getSubtitleView()!=null)playerView.getSubtitleView().setStyle(new androidx.media3.ui.CaptionStyleCompat(android.graphics.Color.WHITE,0xA0000000,0,androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,android.graphics.Color.BLACK,FontManager.vazirmatn(this)));
         playerView.setPlayer(player);
         AppSettings settings=new AppSettings(this);
@@ -163,6 +172,7 @@ public class IptvActivity extends AppCompatActivity {
         playerView.styleCaption(style==1?0xffffff00:0xffffffff,style==2?0:Math.round(settings.number("subtitle_opacity",70)*2.55f)<<24,
                 settings.decimal("subtitle_size",.0533f),settings.decimal("subtitle_bottom",.08f));
         player.addListener(new androidx.media3.common.Player.Listener(){
+            @Override public void onIsPlayingChanged(boolean playing){playerView.setKeepScreenOn(playing);}
             @Override public void onCues(androidx.media3.common.text.CueGroup group){playerView.render(group.cues);}
         });
         chrome.start();
@@ -194,7 +204,7 @@ public class IptvActivity extends AppCompatActivity {
             if(id==R.string.tv_refresh){
                 if(file)loadFile(Uri.parse(url));else loadUrl(url,false);
             }else if(id==R.string.tv_delete){
-                savedSources.remove(url);saveSources();sourceAdapter.notifyDataSetChanged();
+                if(url.equals(submitted)||url.equals(replacing))beginLoad();savedSources.remove(url);saveSources();sourceAdapter.notifyDataSetChanged();
                 if(source.getText().toString().equals(url))source.setText("");
             }else{
                 EditText edit=new EditText(this);edit.setSingleLine();edit.setText(url);
@@ -202,7 +212,7 @@ public class IptvActivity extends AppCompatActivity {
                     .setPositiveButton(android.R.string.ok,(d,i)->{
                         String next=edit.getText().toString().trim();
                         if(okhttp3.HttpUrl.parse(next)==null){Toast.makeText(this,R.string.invalid_url,Toast.LENGTH_SHORT).show();return;}
-                        savedSources.remove(url);source.setText(next);loadUrl(next,true);
+                        source.setText(next);loadUrl(next,true);replacing=url;
                     }).show();
             }
         });
@@ -292,16 +302,21 @@ public class IptvActivity extends AppCompatActivity {
     private int beginLoad(){
         if(loadingCall!=null)loadingCall.cancel();
         if(loadingTask!=null)loadingTask.cancel(true);
-        return ++loadGeneration;
+        submitted=null;replacing=null;digits="";main.removeCallbacks(tune);return ++loadGeneration;
     }
     private void loaded(Playlist result,int generation){
         runOnUiThread(()->{
-            if(isDestroyed()||generation!=loadGeneration)return;
+            if(isFinishing()||isDestroyed()||generation!=loadGeneration)return;
+            if(result.channels().isEmpty()){Toast.makeText(this,R.string.no_channels,Toast.LENGTH_SHORT).show();return;}
+            if(submitted!=null){
+                if(replacing!=null)savedSources.remove(replacing);
+                rememberSource(submitted);
+            }
+            ((EditText)findViewById(R.id.channelSearch)).setText("");
             guideUrl=result.guide();allChannels=result.channels();mode=0;group="";visibleChannels.clear();channelAdapter.clear();
             manifest=result.hls()&&!allChannels.isEmpty()?allChannels.get(0):null;
             filterChannels(query);
-            if(allChannels.isEmpty())Toast.makeText(this,R.string.no_channels,Toast.LENGTH_SHORT).show();
-            else if(result.hls() && getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))play(allChannels.get(0),true);
+            if(result.hls() && getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))play(allChannels.get(0),true);
         });
     }
     private void loadError(Exception error,int generation){
@@ -310,8 +325,7 @@ public class IptvActivity extends AppCompatActivity {
     private void loadUrl(String value, boolean remember) {
         String url = value == null ? "" : value.trim();
         if (!(url.startsWith("https://") || url.startsWith("http://"))) { Toast.makeText(this, R.string.invalid_url, Toast.LENGTH_SHORT).show(); return; }
-        if(remember) rememberSource(url);
-        final int generation=beginLoad();
+        final int generation=beginLoad();if(remember)submitted=url;
         final okhttp3.Call call;
         try{call=client.newCall(new Request.Builder().url(url).header("User-Agent",PlayerActivity.DEFAULT_USER_AGENT).build());}
         catch(IllegalArgumentException e){loadError(e,generation);return;}
@@ -327,7 +341,7 @@ public class IptvActivity extends AppCompatActivity {
     private void loadFile(Uri uri) {
         if (uri == null) return;
         try{getContentResolver().takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
-        rememberSource(uri.toString());final int generation=beginLoad();
+        final int generation=beginLoad();submitted=uri.toString();
         loadingTask=executor.submit(() -> {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(getContentResolver().openInputStream(uri),java.nio.charset.StandardCharsets.UTF_8))) {
                 String text=readLimited(reader);
@@ -346,18 +360,20 @@ public class IptvActivity extends AppCompatActivity {
             if(Thread.currentThread().isInterrupted())break;
             String line = raw.trim();
             if (line.startsWith("#EXTINF")) {
-                int comma=line.indexOf(','); pendingName=comma>=0?line.substring(comma+1).trim():getString(R.string.iptv_channel);
+                pendingHeaders.clear();int comma=ChannelText.separator(line); pendingName=comma>=0?line.substring(comma+1).trim():getString(R.string.iptv_channel);
                 pendingGroup=attribute(line,"group-title");guideId=attribute(line,"tvg-id");logo=attribute(line,"tvg-logo");
                 String ua=attribute(line,"user-agent"), ref=attribute(line,"http-referrer");
                 if(!ua.isBlank())pendingHeaders.put("User-Agent",ua); if(!ref.isBlank())pendingHeaders.put("Referer",ref);
-            } else if(line.startsWith("#EXTVLCOPT:http-user-agent=")) pendingHeaders.put("User-Agent",line.substring(line.indexOf('=')+1).trim());
+            } else if(line.startsWith("#EXTGRP:"))pendingGroup=line.substring(8).trim();
+            else if(line.startsWith("#EXTVLCOPT:http-origin="))pendingHeaders.put("Origin",line.substring(line.indexOf('=')+1).trim());
+            else if(line.startsWith("#EXTVLCOPT:http-user-agent=")) pendingHeaders.put("User-Agent",line.substring(line.indexOf('=')+1).trim());
             else if(line.startsWith("#EXTVLCOPT:http-referrer=")||line.startsWith("#EXTVLCOPT:http-referer=")) pendingHeaders.put("Referer",line.substring(line.indexOf('=')+1).trim());
             else if(!line.isEmpty()&&!line.startsWith("#")) {
                 ParsedUrl parsed=parsePipeHeaders(line);
                 String resolved;try{resolved=java.net.URI.create(base).resolve(parsed.url()).toString();}catch(Exception e){pendingHeaders.clear();pendingName=null;pendingGroup="";continue;}
                 if(!resolved.startsWith("https://")&&!resolved.startsWith("http://")){pendingHeaders.clear();pendingName=null;pendingGroup="";continue;}
                 Map<String,String> headers=new HashMap<>(pendingHeaders); headers.putAll(parsed.headers());
-                channels.add(new Channel(pendingName==null?parsed.url():pendingName,resolved,pendingGroup,guideId,logo,headers));
+                channels.add(new Channel(pendingName==null||pendingName.isBlank()?getString(R.string.iptv_channel)+" "+(channels.size()+1):pendingName,resolved,pendingGroup,guideId,logo,headers));
                 pendingName=null; pendingGroup="";guideId="";logo=""; pendingHeaders=new HashMap<>();
                 if(channels.size()>=50000)break;
             }
@@ -369,6 +385,7 @@ public class IptvActivity extends AppCompatActivity {
     }
 
     private void filterChannels(String text){
+        digits="";main.removeCallbacks(tune);
         query=text;
         int version=++searchVersion;
         if(pendingSearch!=null)main.removeCallbacks(pendingSearch);
@@ -378,14 +395,14 @@ public class IptvActivity extends AppCompatActivity {
         String category=group;
         var stars=new java.util.HashSet<>(favorites);
         var history=new ArrayList<>(recent);
-        String term=text.trim().toLowerCase(Locale.ROOT);
+        String term=ChannelText.fold(text);
         pendingSearch=()->searchTask=searchWorker.submit(()->{
             List<Channel> matches=new ArrayList<>();
             List<String> names=new ArrayList<>();
             for(Channel c:snapshot){
                 if(Thread.currentThread().isInterrupted())return;
                 if(filter==1&&!stars.contains(key(c))||filter==2&&!history.contains(key(c))||filter==3&&!category.equals(c.group()))continue;
-                if(term.isEmpty()||c.name().toLowerCase(Locale.ROOT).contains(term)||c.group().toLowerCase(Locale.ROOT).contains(term)){
+                if(term.isEmpty()||ChannelText.fold(c.name()).contains(term)||ChannelText.fold(c.group()).contains(term)){
                     matches.add(c);names.add((c.group().isBlank()?"":c.group()+" • ")+c.name());
                 }
             }
@@ -417,7 +434,7 @@ public class IptvActivity extends AppCompatActivity {
         DefaultMediaSourceFactory mediaSourceFactory=new DefaultMediaSourceFactory(dataSource);
         MediaItem.Builder item=new MediaItem.Builder().setUri(channel.url());
         String mime=hls?MimeTypes.APPLICATION_M3U8:mimeFor(channel.url()); if(!mime.isBlank())item.setMimeType(mime);
-        retriedLive=false;player.setMediaSource(mediaSourceFactory.createMediaSource(item.build()));
+        health.cancel();player.setMediaSource(mediaSourceFactory.createMediaSource(item.build()));
         player.prepare(); player.play();
         if(!channel.equals(active))last=active;
         active=channel;
@@ -458,6 +475,16 @@ public class IptvActivity extends AppCompatActivity {
     }
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
         int key=e.getKeyCode();
+        if(key>=android.view.KeyEvent.KEYCODE_0&&key<=android.view.KeyEvent.KEYCODE_9
+              &&!(getCurrentFocus() instanceof EditText)&&!visibleChannels.isEmpty()){
+            if(e.getAction()==0&&e.getRepeatCount()==0){
+                if(digits.length()==5)digits="";
+                digits+=key-android.view.KeyEvent.KEYCODE_0;
+                main.removeCallbacks(tune);main.postDelayed(tune,900);
+                Toast.makeText(this,digits,Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        }
         if(key==android.view.KeyEvent.KEYCODE_LAST_CHANNEL){
             if(e.getAction()==0&&e.getRepeatCount()==0&&last!=null)play(last);
             return true;
@@ -478,6 +505,6 @@ public class IptvActivity extends AppCompatActivity {
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){if(chrome!=null)chrome.motion(e);return super.dispatchTouchEvent(e);}
     @Override public void onWindowFocusChanged(boolean has){super.onWindowFocusChanged(has);if(chrome!=null)chrome.suspend(!has);}
 
-    @Override protected void onStop(){super.onStop();if(player!=null)player.pause();}
-    @Override protected void onDestroy(){beginLoad();guide.close();icons.close();if(chrome!=null)chrome.close();main.removeCallbacksAndMessages(null);searchWorker.shutdownNow();executor.shutdownNow();if(player!=null)player.release();super.onDestroy();}
+    @Override protected void onStop(){super.onStop();if(player!=null){health.cancel();player.pause();}main.removeCallbacks(tune);digits="";}
+    @Override protected void onDestroy(){beginLoad();if(health!=null)health.release();guide.close();icons.close();if(chrome!=null)chrome.close();main.removeCallbacksAndMessages(null);searchWorker.shutdownNow();executor.shutdownNow();if(player!=null)player.release();super.onDestroy();}
 }
