@@ -24,6 +24,10 @@ permissions:
   contents: read
   actions: read
 
+concurrency:
+  group: raha-android-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: Validate and build universal APK
@@ -166,7 +170,8 @@ jobs:
           keystore="$RUNNER_TEMP/raha-release.jks"
           printf '%s' "$store" | base64 --decode > "$keystore"
           export RAHA_CHECK_STORE_PASS="$store_pass"
-          LC_ALL=C keytool -exportcert -keystore "$keystore" -storepass:env RAHA_CHECK_STORE_PASS -alias "$alias" > "$RUNNER_TEMP/raha-signer.der"
+          # JVM warnings may be written to stdout. Only hash the binary certificate.
+          LC_ALL=C keytool -exportcert -keystore "$keystore" -storepass:env RAHA_CHECK_STORE_PASS -alias "$alias" -file "$RUNNER_TEMP/raha-signer.der"
           actual="$(sha256sum "$RUNNER_TEMP/raha-signer.der" | cut -d' ' -f1)"
           [[ "$actual" == "$expected" ]] || { echo "Keystore signer does not match the pinned certificate."; exit 1; }
           {
