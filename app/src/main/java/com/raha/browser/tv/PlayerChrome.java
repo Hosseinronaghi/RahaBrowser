@@ -144,7 +144,10 @@ final class PlayerChrome {
             }
             if(fullscreen)reveal();else {if(controls==null)player.showController();player.post(focusPlay);}
             if(controls!=null&&key==KeyEvent.KEYCODE_DPAD_UP)player.post(()->toolbar.findViewById(R.id.playerSettings).requestFocus());
-            if(controls!=null&&key==KeyEvent.KEYCODE_DPAD_DOWN)player.post(()->activity.findViewById(R.id.positionBar).requestFocus());
+            if(controls!=null&&key==KeyEvent.KEYCODE_DPAD_DOWN)player.post(()->{
+                View seek=activity.findViewById(R.id.positionBar);
+                if(seek.isEnabled())seek.requestFocus();
+            });
             consumed=key;
             return true;
         }

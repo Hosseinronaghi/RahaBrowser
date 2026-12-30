@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
 }
 
 val signingMode = System.getenv("RAHA_SIGNING_MODE") ?: "qa"
@@ -14,8 +15,8 @@ android {
         applicationId = "com.raha.browser.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "1.0.0"
+        versionCode = 33
+        versionName = "1.1.0"
 
         vectorDrawables.useSupportLibrary = true
     }
@@ -55,6 +56,8 @@ android {
             if (signingMode == "official") signingConfig = signingConfigs.getByName("rahaRelease")
         }
     }
+
+    kotlinOptions { jvmTarget = "17" }
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true

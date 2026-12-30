@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 final class AppSettings {
     private final SharedPreferences p;
     AppSettings(Context c) { p = c.getSharedPreferences("settings", Context.MODE_PRIVATE); }
+    String shortcutOrder(){return p.getString("quick_layout","01234");}
     String language() { return p.getString("language", "auto"); }
     String direction() { return p.getString("direction", "auto"); }
     String theme() { return p.getString("theme", "dark"); }

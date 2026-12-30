@@ -15,7 +15,7 @@ final class BrowserBackup {
     private static final Map<String,Object> DEFAULTS=Map.ofEntries(
         Map.entry("language","auto"),Map.entry("direction","auto"),Map.entry("theme","dark"),
         Map.entry("voice_language","auto"),Map.entry("voice_commands",true),Map.entry("desktop",false),
-        Map.entry("shortcuts",true),Map.entry("pins",true),Map.entry("recent",true),Map.entry("restore_tabs",true),Map.entry("pointer_speed",28f),Map.entry("preferred_height",0),
+        Map.entry("web_hide",true),Map.entry("thumbs",true),Map.entry("show_watch",true),Map.entry("cols",0),Map.entry("quick_layout","01234"),Map.entry("shortcuts",true),Map.entry("pins",true),Map.entry("recent",true),Map.entry("restore_tabs",true),Map.entry("pointer_speed",28f),Map.entry("preferred_height",0),
         Map.entry("subtitle_size",.0533f),Map.entry("subtitle_bottom",.08f),Map.entry("subtitle_opacity",70),
         Map.entry("subtitle_style",0),Map.entry("player_aspect",0),Map.entry("player_hide",3000),
         Map.entry("player_resume",true),Map.entry("player_fullscreen",true));
@@ -77,6 +77,7 @@ final class BrowserBackup {
         if(value==null)return false;
         if(type instanceof Boolean)return value instanceof Boolean;
         if(type instanceof String)return switch(key){
+            case "quick_layout" -> value instanceof String v && v.matches("[0-4]{0,5}") && v.chars().distinct().count()==v.length();
             case "theme" -> java.util.Set.of("light","dark","system").contains(value);
             case "direction" -> java.util.Set.of("ltr","rtl","auto").contains(value);
             case "language" -> java.util.Set.of("en","fa","auto").contains(value);
@@ -85,6 +86,7 @@ final class BrowserBackup {
         if(!(value instanceof Number n)||!Double.isFinite(n.doubleValue()))return false;
         double d=n.doubleValue();if(type instanceof Integer&&d!=n.intValue())return false;
         return switch(key){
+            case "cols" -> java.util.Set.of(0,5,6,7,8).contains(n.intValue());
             case "player_hide" -> java.util.Set.of(0,3000,5000,10000).contains(n.intValue());
             case "preferred_height" -> java.util.Set.of(0,720,1080,2160).contains(n.intValue());
             case "player_aspect" -> d>=0&&d<=6;

@@ -98,6 +98,12 @@ jobs:
           python -m pip install playwright==1.56.0
           python -m playwright install --with-deps chromium
           python tests/test_home.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: home-views
+          path: ${{ runner.temp }}/home-*.png
+          retention-days: 5
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -172,19 +178,19 @@ jobs:
             echo "RAHA_KEY_PASSWORD=$key_pass"
           } >> "$GITHUB_ENV"
 
-      - name: Checkout build 26 for upgrade test
+      - name: Checkout build 32 for upgrade test
         if: github.event_name == 'pull_request'
         uses: actions/checkout@v5
         with:
-          ref: 64ad1a2e21f9b82ad0d863882d2a2c31eb4d63f7
-          path: baseline26
+          ref: 988142b12457838bf2ced991d1945872e6827f51
+          path: baseline32
           persist-credentials: false
       - name: Build QA upgrade baseline
         if: github.event_name == 'pull_request'
         run: |
-          gradle -p baseline26 --no-daemon :app:assembleCompact
+          gradle -p baseline32 --no-daemon :app:assembleCompact
           mkdir -p release-files
-          cp baseline26/app/build/outputs/apk/compact/*.apk release-files/base26.apk
+          cp baseline32/app/build/outputs/apk/compact/*.apk release-files/base32.apk
 
       - name: Build universal APK
         shell: bash
@@ -209,7 +215,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging offline/RahaBrowser-unsigned.apk > offline/manifest.txt
           code=$(awk '/^        versionCode = /{print $3}' app/build.gradle.kts)
           version=$(awk '/^        versionName = /{print $3}' app/build.gradle.kts | tr -d '"')
-          test "$code" -gt 26
+          test "$code" -gt 32
           grep -F "package: name='com.raha.browser.tv' versionCode='$code' versionName='$version'" offline/manifest.txt
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" offline/
       - uses: actions/upload-artifact@v7
@@ -239,7 +245,7 @@ jobs:
           esac
           test "$id" = "$expected_id"
           version_code="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/.*versionCode='\([0-9]*\)'.*/\1/p")"
-          test "$version_code" -gt 26
+          test "$version_code" -gt 32
           test "$TRACK" = "$RAHA_SIGNING_MODE"
           if [[ "$RAHA_SIGNING_MODE" != qa ]]; then
             actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release-files/SIGNATURE.txt)"
@@ -301,7 +307,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for i in {1..115}; do
+          for i in {1..185}; do
             if gh run download "$GITHUB_RUN_ID" --name RahaBrowser-qa --dir candidate; then exit 0; fi
             sleep 5
           done
@@ -310,8 +316,8 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           trap 'adb emu kill || true' EXIT
-          adb install candidate/base26.apk
-          adb shell dumpsys package com.raha.browser.tv.qa | grep 'versionCode=26 '
+          adb install candidate/base32.apk
+          adb shell dumpsys package com.raha.browser.tv.qa | grep 'versionCode=32 '
           adb shell am start -W -n com.raha.browser.tv.qa/com.raha.browser.tv.MainActivity
           sleep 3
           adb install -r candidate/RahaBrowser-qa.apk
@@ -319,3 +325,13 @@ jobs:
           adb shell dumpsys package com.raha.browser.tv.qa | grep "versionCode=$code "
           adb shell am force-stop com.raha.browser.tv.qa
           python tests/device.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tv-views
+          path: |
+            ${{ runner.temp }}/home.png
+            ${{ runner.temp }}/tools.png
+            ${{ runner.temp }}/settings.png
+            ${{ runner.temp }}/player.png
+          retention-days: 5

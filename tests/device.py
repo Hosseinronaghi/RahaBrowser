@@ -14,7 +14,7 @@ def check(name, focused=False):
             nodes=[n for n in root.iter() if n.get("resource-id","").endswith("/"+name)]
             if nodes and (not focused or nodes[0].get("focused")=="true"):
                 print("Verified",name,"focus" if focused else "")
-                return
+                return nodes[0]
         except (ET.ParseError,subprocess.CalledProcessError):
             pass
     print(adb("exec-out","cat","/sdcard/raha.xml")[:1400])
@@ -30,7 +30,18 @@ with tempfile.TemporaryDirectory() as folder:
     adb("reverse","tcp:8910","tcp:"+str(server.server_port))
     component=pkg+"/com.raha.browser.tv.MainActivity"
     adb("shell","am","start","-W","-n",component)
-    check("addressBar")
+    def key(code): adb("shell","input","keyevent",str(code))
+    def capture(name):
+        with open(os.path.join(os.environ.get("RUNNER_TEMP",folder),name+".png"),"wb") as screenshot:
+            subprocess.run(["adb","exec-out","screencap","-p"],stdout=screenshot,check=True)
+    check("webContainer")
+    time.sleep(1)
+    capture("home")
+    key(82)
+    check("desktopButton",True)
+    capture("tools")
+    key(4)
+    check("webContainer")
     adb("shell","am","start","-W","-n",component,"-a","android.intent.action.VIEW","-d","http://127.0.0.1:8910/audio.wav")
     time.sleep(3)
     print([x for x in adb("shell","dumpsys","window").splitlines() if "mCurrentFocus" in x])
@@ -49,7 +60,8 @@ with tempfile.TemporaryDirectory() as folder:
         adb("shell","input","keyevent","23")
         check("raha_play",True)
     print("Verified raha_play focus")
+    capture("player")
     adb("shell","input","keyevent","23")
     adb("shell","input","keyevent","86")
-    check("addressBar")
+    check("webContainer")
     assert "FATAL EXCEPTION" not in adb("logcat","-b","crash","-d")

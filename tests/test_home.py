@@ -69,7 +69,22 @@ with sync_playwright() as p:
                     assert page.locator('#recent').is_hidden()
                     data["watch"] = [{"title": "Episode", "url":"0", "duration":5000, "position":2000}]
                     page.evaluate('d=>RahaHomePage.render(d)',data)
-                    page.locator('#watch .card').click()
+                    assert not page.locator('#watch .watch-meta').first.is_hidden()
+                    data["order"]="420"
+                    data["cols"]=8
+                    data["tabs"]=3
+                    data["favorites"]=[{"url":"https://example.com/"+str(i),"title":title} for i,title in enumerate(["GitHub","BBC","MDN","NASA","Android","Vimeo","TED","IMDb"])]
+                    data["history"]=[]
+                    page.evaluate('d=>RahaHomePage.render(d)',data)
+                    assert page.locator('.quick button:visible').count()==4
+                    assert page.locator('.quick button:visible').first.get_attribute("data-url")=="https://www.wikipedia.org"
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    page.locator('#more').click()
+                    assert page.evaluate('sent.at(-1).action')=='more'
+                    if direction==("rtl" if lang=="fa" else "ltr"):
+                        page.evaluate("d=>{RahaHomePage.render({...d,order:'01234',watch:[{title:d.lang=='fa'?'کوه‌های دور':'Beyond the peaks',url:'0',duration:2700000,position:1620000},{title:d.lang=='fa'?'کنار دریا':'By the sea',url:'1',duration:2700000,position:500000}]});document.querySelector('#q').focus();scrollTo(0,0)}",data)
+                        page.screenshot(path=os.path.join(os.getenv('RUNNER_TEMP','.'),f'home-{lang}-{width}-{theme}.png'))
+                    page.locator('#watch .card').first.click()
                     assert page.evaluate("sent.at(-1)") == {"action":"watch","value":"0"}
                     page.evaluate('d=>RahaHomePage.render({...d,private:true,shortcuts:false})',data)
                     assert page.locator('#watch .card').count() == 0
