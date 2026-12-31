@@ -1,4 +1,6 @@
-# Raha TV Browser 1.1.0 • build 33
+# Raha TV Browser 1.2.0 • build 34
+
+1.2: use Subtitles → Primary / Second to preview encodings, normalize Persian letters, sync two lines, adjust FPS, search and save a UTF-8 copy. Text mode reads SRT, WebVTT and SSA/ASS dialogue (not advanced styling). Embedded captions and TTML use Media3. Audio → Music & sound includes device effects, shuffle, repeat and optional background playback while the player remains open. In Photos use More to choose a soundtrack or interval; use arrows to pan when zoomed. Media formats and audio effects depend on the TV.
 
 Android TV browser using system WebView and Media3. Small universal APK, Persian/English UI, real isolated private profiles when supported, native streaming/local playback and IPTV lists.
 

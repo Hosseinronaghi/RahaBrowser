@@ -170,7 +170,7 @@ public class IptvActivity extends AppCompatActivity {
         AppSettings settings=new AppSettings(this);
         playerView.aspect(settings.number("player_aspect",0));
         int style=settings.number("subtitle_style",0);
-        playerView.styleCaption(style==1?0xffffff00:0xffffffff,style==2?0:Math.round(settings.number("subtitle_opacity",70)*2.55f)<<24,
+        playerView.styleCaption(style==1?0xffffff00:0xffffffff,style==2?0:Math.round(settings.number("subtitle_opacity",60)*2.55f)<<24,
                 settings.decimal("subtitle_size",.0533f),settings.decimal("subtitle_bottom",.08f));
         player.addListener(new androidx.media3.common.Player.Listener(){
             @Override public void onIsPlayingChanged(boolean playing){playerView.setKeepScreenOn(playing);}
