@@ -49,6 +49,7 @@ public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_MIME_TYPE = "mime_type";
     public static final String EXTRA_HEADERS_JSON = "headers_json";
 
+    SoundClock clock;
     private Listening listening;
     private PlayerChrome chrome;
     private PlaybackHealth health;
@@ -162,7 +163,8 @@ public class PlayerActivity extends AppCompatActivity {
         String userAgent = value(EXTRA_USER_AGENT, headers.getOrDefault("User-Agent", DEFAULT_USER_AGENT));
         headers.remove("User-Agent");
         DefaultDataSource.Factory dataSource = StreamingDataSource.create(this,mediaUrl,userAgent,headers);
-        player = new ExoPlayer.Builder(this, new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+        clock=new SoundClock(this);
+        player = new ExoPlayer.Builder(this,clock)
                 .setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000)
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
@@ -186,7 +188,16 @@ public class PlayerActivity extends AppCompatActivity {
             @Override public void onTimelineChanged(androidx.media3.common.Timeline timeline,int reason){
                 if(chrome!=null)chrome.updateQueue();
             }
+            @Override public void onPlayWhenReadyChanged(boolean play,int reason){
+                cancelNext();
+                if(!play&&foreground&&reason==Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+                        &&prefs.number("queue_end",0)==2&&player.hasNextMediaItem()&&chrome!=null){
+                    beforeCountdown=((TextView)findViewById(R.id.playerTitle)).getText();
+                    pendingNext=5;chrome.reveal();countdown.run();
+                }
+            }
             @Override public void onMediaItemTransition(MediaItem item,int reason){
+                cancelNext();resetLoop();
                 if(item==null||item.localConfiguration==null)return;
                 String next=item.localConfiguration.uri.toString();
                 if(!next.equals(mediaUrl)){
@@ -310,7 +321,7 @@ public class PlayerActivity extends AppCompatActivity {
         Toast.makeText(this, R.string.subtitle_loaded, Toast.LENGTH_SHORT).show();
     }
 
-    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){return gallery!=null&&gallery.key(e)||chrome!=null&&chrome.key(e)||super.dispatchKeyEvent(e);}
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){if(beforeCountdown!=null&&e.getAction()==0){cancelNext();if(e.getKeyCode()==android.view.KeyEvent.KEYCODE_BACK)return true;}return gallery!=null&&gallery.key(e)||chrome!=null&&chrome.key(e)||super.dispatchKeyEvent(e);}
     @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e){if(chrome!=null)chrome.motion(e);return super.dispatchGenericMotionEvent(e);}
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){if(chrome!=null)chrome.motion(e);return super.dispatchTouchEvent(e);}
     @Override public void onWindowFocusChanged(boolean has){super.onWindowFocusChanged(has);if(chrome!=null)chrome.suspend(!has);}
@@ -343,8 +354,68 @@ public class PlayerActivity extends AppCompatActivity {
             }
         }).show();
     }
+    private long pointA=-1,pointB=-1;
+    private int pendingNext;
+    private boolean foreground;
+    private final Runnable checkLoop=new Runnable(){
+        public void run(){
+            if(player==null||pointB<0||!foreground)return;
+            if(player.isPlaying()&&player.getCurrentPosition()>=pointB)player.seekTo(pointA);
+            timer.postDelayed(this,120);
+        }
+    };
+    private void resetLoop(){
+        timer.removeCallbacks(checkLoop);pointA=pointB=-1;
+    }
+    private final Runnable countdown=new Runnable(){
+        public void run(){
+            if(!foreground||player==null||player.getPlayWhenReady()||!player.hasNextMediaItem())return;
+            if(pendingNext<=0){player.seekToNextMediaItem();player.play();return;}
+            ((TextView)findViewById(R.id.playerTitle)).setText(getString(R.string.next_seconds,pendingNext--));
+            timer.postDelayed(this,1000);
+        }
+    };
+    private CharSequence beforeCountdown;
+    private void cancelNext(){
+        timer.removeCallbacks(countdown);
+        if(beforeCountdown!=null){
+            ((TextView)findViewById(R.id.playerTitle)).setText(beforeCountdown);
+            beforeCountdown=null;
+        }
+    }
+    private void queueOptions(){
+        new TvDialog(this).setTitle(R.string.queue_options).setItems(new String[]{
+            tr("رد کردن تیتراژ","Skip intro"),
+            tr("تکرار بخشی از فیلم","Loop segment")+" · "+(pointA<0?"A":pointB<0?"B":"×"),
+            tr("پخش قسمت بعدی","Next episode"),
+            tr("بزرگ‌نمایی تصویر","Picture zoom")},(dialog,x)->{
+            if(x==2){
+                new TvDialog(this).setSingleChoiceItems(new String[]{tr("خودکار","Automatic"),tr("توقف","Pause"),tr("شمارش معکوس ۵ ثانیه","5 second countdown")},
+                    prefs.number("queue_end",0),(d,w)->{
+                        d.dismiss();prefs.put("queue_end",w);
+                        player.setPauseAtEndOfMediaItems(w!=0&&!listening.music());
+                    }).show();return;
+            }
+            if(x==3){
+                new TvDialog(this).setItems(new String[]{"100%","110%","125%","150%","175%","200%"},(d,w)->{
+                    var surface=playerView.getVideoSurfaceView();
+                    if(surface!=null){
+                        float scale=new float[]{1,1.1f,1.25f,1.5f,1.75f,2}[w];
+                        surface.setScaleX(scale);surface.setScaleY(scale);
+                    }
+                }).show();return;
+            }
+            if(!player.isCurrentMediaItemSeekable()){Toast.makeText(this,tr("قابل جابه‌جایی نیست","Not seekable"),Toast.LENGTH_SHORT).show();return;}
+            if(x==0)new TvDialog(this).setItems(new String[]{"30 s","60 s","90 s","120 s"},(d,w)->player.seekTo(player.getCurrentPosition()+(w+1)*30000L)).show();
+            else if(pointA<0){pointA=player.getCurrentPosition();Toast.makeText(this,"A ✓",Toast.LENGTH_SHORT).show();}
+            else if(pointB<0&&player.getCurrentPosition()>pointA+500){
+                pointB=player.getCurrentPosition();player.seekTo(pointA);checkLoop.run();Toast.makeText(this,"A ↔ B",Toast.LENGTH_SHORT).show();
+            }else{resetLoop();Toast.makeText(this,R.string.subtitle_off,Toast.LENGTH_SHORT).show();}
+        }).show();
+    }
+
     private void showPlayerSettings(){
-        menu(R.string.player_settings,new int[]{R.string.video_options,R.string.audio_options,R.string.subtitle_track,R.string.player_behavior,R.string.playback_info},w->{
+        menu(R.string.player_settings,new int[]{R.string.video_options,R.string.audio_options,R.string.subtitle_track,R.string.player_behavior,R.string.playback_info,R.string.queue_options},w->{
             if(w==0)menu(R.string.video_options,new int[]{R.string.video_track,R.string.aspect_ratio},i->{if(i==0)chooseTrack(C.TRACK_TYPE_VIDEO);else chooseResizeMode();});
             else if(w==1)menu(R.string.audio_options,new int[]{R.string.audio_track,R.string.playback_speed,R.string.sound_tools},i->{if(i==2)listening.menu();else if(i==0)chooseTrack(C.TRACK_TYPE_AUDIO);else if(!player.isCurrentMediaItemLive())chooseSpeed();else Toast.makeText(this,R.string.live_speed_unavailable,Toast.LENGTH_SHORT).show();});
             else if(w==2)subtitleMenu();
@@ -356,7 +427,7 @@ public class PlayerActivity extends AppCompatActivity {
                 }).show();
                 else {String key=i==1?"player_fullscreen":"player_resume";boolean enabled=prefs.flag(key,true);new TvDialog(this).setTitle(i==1?R.string.start_fullscreen:R.string.resume_playback).setSingleChoiceItems(new String[]{getString(android.R.string.yes),getString(android.R.string.no)},enabled?0:1,(d,x)->{prefs.put(key,x==0);d.dismiss();}).show();}
             });
-            else showDiagnostics();
+            else if(w==5)queueOptions();else showDiagnostics();
         });
     }
     private void chooseSubtitlePosition(){
@@ -509,13 +580,13 @@ public class PlayerActivity extends AppCompatActivity {
     static String headersToJson(Map<String,String> headers) { return new JSONObject(headers == null ? Map.of() : headers).toString(); }
 
 
-    @Override protected void onStart(){super.onStart();if(gallery!=null)gallery.start();}
+    @Override protected void onStart(){super.onStart();foreground=true;checkLoop.run();if(gallery!=null)gallery.start();}
     private void savePosition(long position){
         if(prefs.flag("player_resume",true)&&!getIntent().getBooleanExtra("private",false))
             new MediaHistory(this).save(mediaUrl,((TextView)findViewById(R.id.playerTitle)).getText().toString(),position,player.getDuration());
     }
     @Override protected void onStop(){
-        super.onStop();if(gallery!=null)gallery.stop();
+        super.onStop();foreground=false;cancelNext();timer.removeCallbacks(checkLoop);if(gallery!=null)gallery.stop();
         if(player!=null){
             if(!player.isCurrentMediaItemLive()&&player.isCurrentMediaItemSeekable()&&!player.getCurrentTimeline().isEmpty()&&player.getPlayerError()==null)
                 savePosition(player.getPlaybackState()==Player.STATE_ENDED?0:player.getCurrentPosition());

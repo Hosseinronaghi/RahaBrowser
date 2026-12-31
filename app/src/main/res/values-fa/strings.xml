@@ -217,4 +217,6 @@
     <string name="drop_pin">حذف از علاقه‌مندی‌ها</string>
     <string name="shortcut_wiki">ویکی‌پدیا</string>
     <string name="sound_tools">موسیقی و صدا</string>
+    <string name="queue_options">قسمت‌ها، تکرار و بزرگ‌نمایی</string>
+    <string name="next_seconds">بعدی · %1$d</string>
 </resources>

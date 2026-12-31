@@ -32,7 +32,7 @@ final class CaptionEngine {
                     for(String dest:new String[]{"UTF-8","windows-1256"}){
                         try {
                             String fixed=Charset.forName(dest).newDecoder().decode(original.duplicate()).toString();
-                            if(arabic(fixed)>=3 && noise(fixed)<noise(text) && (dest.equals("UTF-8")||arabic(text)==0)){
+                            if(arabic(fixed)>=3 && noise(fixed)<noise(text) && (dest.equals("UTF-8")||(arabic(text)==0&&noise(text)>=3))){
                                 text=fixed; charset+=" → "+dest;break;
                             }
                         } catch(CharacterCodingException ignored){}

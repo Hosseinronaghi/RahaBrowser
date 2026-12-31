@@ -217,4 +217,8 @@
     <string name="drop_pin">Remove favorite</string>
     <string name="shortcut_wiki">Wikipedia</string>
     <string name="sound_tools">Music &amp; sound</string>
+    <string name="photo_count" translatable="false">%1$d / %2$d</string>
+    <string name="music_credit" translatable="false">%1$s · %2$s</string>
+    <string name="queue_options">Episodes, loop &amp; zoom</string>
+    <string name="next_seconds">Next · %1$d</string>
 </resources>

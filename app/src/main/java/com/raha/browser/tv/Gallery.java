@@ -149,7 +149,7 @@ final class Gallery {
     private void step(int delta){
         index=Math.floorMod(index+delta,photos.size());
         reset();schedule();
-        label.setText((index+1)+" / "+photos.size());
+        label.setText(host.getString(R.string.photo_count,index+1,photos.size()));
         int token=++generation;
         Uri uri=Uri.parse(photos.get(index));
         details="";

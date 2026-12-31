@@ -16,6 +16,7 @@ final class Listening implements Player.Listener {
     private final LinearLayout card;
     private final TextView song,artist;
     private final ImageView cover;
+    private AudioEffect night;
     private Equalizer equalizer;
     private LoudnessEnhancer volume;
     private boolean music;
@@ -56,7 +57,7 @@ final class Listening implements Player.Listener {
     }
     boolean music(){return music;}
     private void visible(boolean value){
-        music=value;card.setVisibility(value?View.VISIBLE:View.GONE);
+        music=value;player.setPauseAtEndOfMediaItems(!value&&new AppSettings(host).number("queue_end",0)!=0);card.setVisibility(value?View.VISIBLE:View.GONE);
         if(!music)background(false);
     }
     @Override public void onTracksChanged(Tracks tracks){
@@ -72,7 +73,7 @@ final class Listening implements Player.Listener {
         if(!music)return;
         CharSequence name=m.title!=null?m.title:m.displayTitle;
         if(name!=null&&name.length()>0)song.setText(name);
-        artist.setText((m.artist==null?"":m.artist.toString())+(m.albumTitle==null?"":"  ·  "+m.albumTitle));
+        artist.setText(m.artist==null?m.albumTitle:m.albumTitle==null?m.artist:host.getString(R.string.music_credit,m.artist,m.albumTitle));
         byte[] bytes=m.artworkData;
         int token=++generation;
         if(bytes==null||bytes.length>8_000_000)return;
@@ -105,13 +106,25 @@ final class Listening implements Player.Listener {
             tr("پخش تصادفی","Shuffle")+(player.getShuffleModeEnabled()?" ✓":""),
             tr("اکولایزر","Equalizer"),tr("تقویت صدا","Volume boost"),
             tr("پخش پس‌زمینهٔ موسیقی","Background music")+(background?" ✓":""),
-            tr("زبان ترجیحی صدا","Preferred audio language")},(d,i)->{
+            tr("زبان ترجیحی صدا","Preferred audio language"),
+            tr("صدای شب","Night sound")+(night!=null?" ✓":""),tr("تأخیر صدا","Audio delay")+" · "+host.clock.offsetMs+" ms"},(d,i)->{
             switch(i){
                 case 0 -> player.setRepeatMode((player.getRepeatMode()+1)%3);
                 case 1 -> player.setShuffleModeEnabled(!player.getShuffleModeEnabled());
                 case 2 -> equalize();
                 case 3 -> new TvDialog(host).setItems(new String[]{"0 dB","+2 dB","+4 dB","+6 dB"},(a,w)->boost(w)).show();
                 case 4 -> background(!background);
+                case 6 -> {
+                    if(night!=null){night.release();night=null;}
+                    else if(android.os.Build.VERSION.SDK_INT>=28&&player.getAudioSessionId()>0){
+                        try{night=nightMode(player.getAudioSessionId());}catch(RuntimeException ex){unavailable();}
+                    }else unavailable();
+                }
+                case 7 -> new TvDialog(host).setTitle(tr("تأخیر صدا","Audio delay")).setItems(
+                    new String[]{"−250 ms","−100 ms","−50 ms","0","+50 ms","+100 ms","+250 ms"},(dialog,w)->{
+                        host.clock.offsetMs=w==3?0:Math.max(-500,Math.min(500,host.clock.offsetMs+new int[]{-250,-100,-50,0,50,100,250}[w]));
+                        Toast.makeText(host,host.clock.offsetMs+" ms",Toast.LENGTH_SHORT).show();
+                    }).show();
                 case 5 -> new TvDialog(host).setItems(new String[]{host.getString(R.string.quality_auto),"فارسی","English","العربية","Türkçe"},(a,w)->{
                     new AppSettings(host).put("audio_language",w);prefer(w);
                 }).show();
@@ -148,7 +161,17 @@ final class Listening implements Player.Listener {
         }catch(RuntimeException e){unavailable();}
     }
     @Override public void onAudioSessionIdChanged(int id){releaseEffects();}
+    @androidx.annotation.RequiresApi(28)
+    private AudioEffect nightMode(int session){
+        DynamicsProcessing processor=new DynamicsProcessing(session);
+        try{
+            processor.setLimiterAllChannelsTo(new DynamicsProcessing.Limiter(true,true,0,5f,120f,6f,-16f,3f));
+            processor.setEnabled(true);
+            return processor;
+        }catch(RuntimeException ex){processor.release();throw ex;}
+    }
     private void releaseEffects(){
+        if(night!=null){night.release();night=null;}
         if(equalizer!=null){equalizer.release();equalizer=null;}
         if(volume!=null){volume.release();volume=null;}
     }
