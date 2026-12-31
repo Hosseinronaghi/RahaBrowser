@@ -113,6 +113,11 @@ final class PlayerChrome {
     boolean key(KeyEvent event){
         int key=event.getKeyCode();
         if(key==consumed && consumed!=KeyEvent.KEYCODE_UNKNOWN){
+            if(controls!=null&&key==KeyEvent.KEYCODE_DPAD_CENTER&&event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==1){
+                controls.toggle();
+                toolbar.findViewById(R.id.playerSettings).performClick();
+                return true;
+            }
             if(event.getAction()==KeyEvent.ACTION_UP)consumed=KeyEvent.KEYCODE_UNKNOWN;
             if(event.getAction()==KeyEvent.ACTION_UP||event.getRepeatCount()>0)return true;
             consumed=KeyEvent.KEYCODE_UNKNOWN;

@@ -16,14 +16,19 @@ public final class RatioPlayerView extends PlayerView {
         float dp=getResources().getDisplayMetrics().density;
         if(caption==null){
             caption=new android.widget.TextView(getContext());
-            caption.setTypeface(FontManager.vazirmatn(getContext()));
+            caption.setTextDirection(TEXT_DIRECTION_FIRST_STRONG_LTR);
             caption.setGravity(android.view.Gravity.CENTER);
-            caption.setShadowLayer(3*dp,0,dp,0xff000000);
-            caption.setPadding((int)(14*dp),(int)(3*dp),(int)(14*dp),(int)(3*dp));
+
+            caption.setPadding((int)(12*dp),(int)(6*dp),(int)(12*dp),(int)(6*dp));
             caption.setVisibility(GONE);
             layer.addView(caption,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL));
             layer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->positionCaption());
         }
+        AppSettings prefs=new AppSettings(getContext());
+        android.graphics.Typeface face=prefs.flag("caption_system",false)?android.graphics.Typeface.DEFAULT:FontManager.vazirmatn(getContext());
+        caption.setTypeface(android.os.Build.VERSION.SDK_INT>=28?android.graphics.Typeface.create(face,500,false):face);
+        caption.setShadowLayer(prefs.flag("caption_shadow",true)?2*dp:0,0,dp,0xcc000000);
+        caption.setLineSpacing(0,prefs.flag("caption_space",false)?1.25f:1f);
         size=scale;bottom=offset;
         caption.setTextColor(text);
         android.graphics.drawable.GradientDrawable panel=new android.graphics.drawable.GradientDrawable();

@@ -49,6 +49,8 @@ public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_MIME_TYPE = "mime_type";
     public static final String EXTRA_HEADERS_JSON = "headers_json";
 
+    SoundClock clock;
+    private Listening listening;
     private PlayerChrome chrome;
     private PlaybackHealth health;
     private final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -73,10 +75,25 @@ public class PlayerActivity extends AppCompatActivity {
     private int droppedFrames, rebufferCount;
     private long prepareAt, firstFrameMs, rebufferAt, rebufferMs;
     private long resumePosition;
-    private String subtitleOriginal;
-    private String subtitleMimeType;
-    private int subtitleOffsetMs;
-
+    private CaptionDesk desk;
+    private String exportText;
+    String tr(String fa,String en){
+        return "fa".equals(getResources().getConfiguration().getLocales().get(0).getLanguage())?fa:en;
+    }
+    private final ActivityResultLauncher<String> exportPicker=registerForActivityResult(
+        new ActivityResultContracts.CreateDocument("text/plain"),uri->{
+            String copy=exportText;exportText=null;
+            if(uri!=null&&copy!=null)this.subtitleWorker.execute(()->{
+                try(var out=getContentResolver().openOutputStream(uri)){
+                    out.write(copy.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }catch(Exception ex){runOnUiThread(()->Toast.makeText(this,R.string.subtitle_load_failed,Toast.LENGTH_LONG).show());}
+            });
+        });
+    void saveCopy(String text){
+        exportText=text;
+        try{exportPicker.launch("subtitle-utf8."+(text.startsWith("WEBVTT")?"vtt":text.contains("[Events]")?"ass":"srt"));}
+        catch(RuntimeException e){exportText=null;Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}
+    }
     private final java.util.concurrent.ExecutorService subtitleWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
 
 
@@ -89,7 +106,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (mediaUrl == null || mediaUrl.isBlank()) { finish(); return; }
         mediaMime = getIntent().getStringExtra(EXTRA_MIME_TYPE);
         if(getIntent().getBooleanExtra("private",false))getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        if (isImage(mediaUrl, mediaMime)) { showImage(mediaUrl); return; }
+        if (isImage(mediaUrl, mediaMime)) { gallery=new Gallery(this,mediaUrl,subtitleWorker); return; }
 
         setContentView(R.layout.activity_player);
         FontManager.apply(this, findViewById(android.R.id.content));
@@ -105,7 +122,7 @@ public class PlayerActivity extends AppCompatActivity {
         prefs=new AppSettings(this);
         subtitleSize=prefs.decimal("subtitle_size",.0533f);
         subtitleBottom=prefs.decimal("subtitle_bottom",.08f);
-        subtitleOpacity=prefs.number("subtitle_opacity",70);
+        subtitleOpacity=prefs.number("subtitle_opacity",60);
         subtitleStyleIndex=prefs.number("subtitle_style",0);
         resizeModeIndex=Math.max(0,Math.min(6,prefs.number(aspectKey(),prefs.number("player_aspect",0))));
         buildPlayer();
@@ -146,7 +163,8 @@ public class PlayerActivity extends AppCompatActivity {
         String userAgent = value(EXTRA_USER_AGENT, headers.getOrDefault("User-Agent", DEFAULT_USER_AGENT));
         headers.remove("User-Agent");
         DefaultDataSource.Factory dataSource = StreamingDataSource.create(this,mediaUrl,userAgent,headers);
-        player = new ExoPlayer.Builder(this, new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+        clock=new SoundClock(this);
+        player = new ExoPlayer.Builder(this,clock)
                 .setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000)
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
@@ -163,19 +181,32 @@ public class PlayerActivity extends AppCompatActivity {
             @Override public void onDroppedVideoFrames(EventTime eventTime,int count,long elapsedMs){droppedFrames+=count;}
         });
         if(prefs.flag("player_resume",true)&&!getIntent().getBooleanExtra("private",false))resumePosition=new MediaHistory(this).position(mediaUrl);
+        desk=new CaptionDesk(this,player,playerView,subtitleWorker,prefs);
+        desk.movie(mediaUrl);
         player.addListener(new Player.Listener() {
-            @Override public void onCues(androidx.media3.common.text.CueGroup group){playerView.render(group.cues);}
+            @Override public void onCues(androidx.media3.common.text.CueGroup group){desk.nativeCues(group.cues);}
             @Override public void onTimelineChanged(androidx.media3.common.Timeline timeline,int reason){
                 if(chrome!=null)chrome.updateQueue();
             }
+            @Override public void onPlayWhenReadyChanged(boolean play,int reason){
+                cancelNext();
+                if(!play&&foreground&&reason==Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+                        &&prefs.number("queue_end",0)==2&&player.hasNextMediaItem()&&chrome!=null){
+                    beforeCountdown=((TextView)findViewById(R.id.playerTitle)).getText();
+                    pendingNext=5;chrome.reveal();countdown.run();
+                }
+            }
             @Override public void onMediaItemTransition(MediaItem item,int reason){
+                cancelNext();resetLoop();
                 if(item==null||item.localConfiguration==null)return;
                 String next=item.localConfiguration.uri.toString();
                 if(!next.equals(mediaUrl)){
                     if(reason==Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)savePosition(0);
                     playerView.render(java.util.Collections.emptyList());
                     mediaUrl=next;mediaMime=null;
-                    subtitleOriginal=null;externalSubtitles.clear();subtitleOffsetMs=0;
+                    desk.movie(next);externalSubtitles.clear();
+                    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build());
                     subtitleGeneration++;
                     resetMetrics();
                 }
@@ -187,7 +218,7 @@ public class PlayerActivity extends AppCompatActivity {
                     int token=subtitleGeneration;
                     playerView.post(()->{
                         if(!isDestroyed()&&!isFinishing()&&token==subtitleGeneration&&player.getCurrentMediaItemIndex()==index)
-                            attachSubtitle(Uri.parse(captions.get(index)));
+                            {desk.select(0);attachSubtitle(Uri.parse(captions.get(index)));}
                     });
                 }
                 if(titles!=null && index>=0 && index<titles.size())((TextView)findViewById(R.id.playerTitle)).setText(titles.get(index));
@@ -221,6 +252,8 @@ public class PlayerActivity extends AppCompatActivity {
                     }).setNegativeButton(android.R.string.cancel,null).show();
             }
         });
+        listening=new Listening(this,player,playerView,subtitleWorker);
+        listening.prefer(prefs.number("audio_language",0));
         setMediaItem(true);
     }
 
@@ -266,23 +299,16 @@ public class PlayerActivity extends AppCompatActivity {
         resumeAfterPicker=false;
         if (uri == null) return;
 
-        int generation=++subtitleGeneration;
+        subtitleGeneration++;
         String mime=null;try{mime=getContentResolver().getType(uri);}catch(RuntimeException ignored){}
         String name=uri.toString();
         try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())if(!c.isNull(0))name=c.getString(0);}catch(Exception ignored){}
         if(mime==null || !java.util.Set.of(MimeTypes.TEXT_VTT,MimeTypes.APPLICATION_TTML,MimeTypes.APPLICATION_SUBRIP,MimeTypes.TEXT_SSA).contains(mime))mime=subtitleMime(name);
-        subtitleMimeType=mime;
-        if(MimeTypes.APPLICATION_SUBRIP.equals(mime)||MimeTypes.TEXT_VTT.equals(mime)){
-            subtitleWorker.execute(()->{
-                try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
-                    java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] buffer=new byte[8192];int n;
-                    while((n=in.read(buffer))!=-1){if(bytes.size()+n>4_000_000)throw new java.io.IOException("Subtitle too large");bytes.write(buffer,0,n);}
-                    String text=SubtitleTiming.decode(bytes.toByteArray());
-                    runOnUiThread(()->{if(isDestroyed()||generation!=subtitleGeneration)return;subtitleOriginal=text;subtitleOffsetMs=0;applySubtitleOffset();});
-                }catch(Exception e){runOnUiThread(()->Toast.makeText(this,R.string.subtitle_load_failed,Toast.LENGTH_LONG).show());}
-            });return;
+        if(!MimeTypes.APPLICATION_TTML.equals(mime)){
+            desk.read(uri);
+            return;
         }
-        subtitleOriginal=null;
+        desk.clear();
         MediaItem.SubtitleConfiguration config = new MediaItem.SubtitleConfiguration.Builder(uri)
                 .setMimeType(mime)
                 .setLanguage(Locale.getDefault().getLanguage())
@@ -295,7 +321,7 @@ public class PlayerActivity extends AppCompatActivity {
         Toast.makeText(this, R.string.subtitle_loaded, Toast.LENGTH_SHORT).show();
     }
 
-    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){return chrome!=null&&chrome.key(e)||super.dispatchKeyEvent(e);}
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){if(beforeCountdown!=null&&e.getAction()==0){cancelNext();if(e.getKeyCode()==android.view.KeyEvent.KEYCODE_BACK)return true;}return gallery!=null&&gallery.key(e)||chrome!=null&&chrome.key(e)||super.dispatchKeyEvent(e);}
     @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e){if(chrome!=null)chrome.motion(e);return super.dispatchGenericMotionEvent(e);}
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){if(chrome!=null)chrome.motion(e);return super.dispatchTouchEvent(e);}
     @Override public void onWindowFocusChanged(boolean has){super.onWindowFocusChanged(has);if(chrome!=null)chrome.suspend(!has);}
@@ -303,16 +329,95 @@ public class PlayerActivity extends AppCompatActivity {
         String[] labels=new String[entries.length];for(int i=0;i<entries.length;i++)labels[i]=getString(entries[i]);
         new TvDialog(this).setTitle(title).setItems(labels,(d,w)->action.accept(w)).show();
     }
-    private void pickSubtitle(){try{resumeAfterPicker=player.getPlayWhenReady();subtitlePicker.launch(new String[]{"*/*"});}catch(android.content.ActivityNotFoundException | SecurityException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}}
+    void pickSubtitle(){try{resumeAfterPicker=player.getPlayWhenReady();subtitlePicker.launch(new String[]{"*/*"});}catch(android.content.ActivityNotFoundException | SecurityException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}}
     private void subtitleMenu(){
-        menu(R.string.subtitle_track,new int[]{R.string.subtitle_track,R.string.add_subtitle,R.string.subtitle_size,R.string.subtitle_style,R.string.subtitle_position,R.string.subtitle_opacity,R.string.subtitle_timing},i->{
-                switch(i){case 0->chooseTrack(C.TRACK_TYPE_TEXT);case 1->pickSubtitle();case 2->chooseSubtitleSize();case 3->chooseSubtitleStyle();case 4->chooseSubtitlePosition();case 5->chooseSubtitleOpacity();default->chooseSubtitleOffset();}
-            });
+        new TvDialog(this).setTitle(R.string.subtitle_track).setItems(new String[]{
+            getString(R.string.subtitle_track),getString(R.string.add_subtitle),
+            tr("زیرنویس اول · کدگذاری و هماهنگی","Primary · encoding & sync"),
+            tr("زیرنویس دوم","Second subtitle"),getString(R.string.subtitle_timing),
+            getString(R.string.subtitle_size),getString(R.string.subtitle_style),getString(R.string.subtitle_position),
+            getString(R.string.subtitle_opacity),tr("قلم و سایه","Typeface & shadow")},(d,i)->{
+            switch(i){
+                case 0 -> chooseTrack(C.TRACK_TYPE_TEXT);
+                case 1 -> {desk.select(0);pickSubtitle();}
+                case 2,3 -> desk.tools(i-2);
+                case 4 -> desk.timing();
+                case 5 -> chooseSubtitleSize();
+                case 6 -> chooseSubtitleStyle();
+                case 7 -> chooseSubtitlePosition();
+                case 8 -> chooseSubtitleOpacity();
+                case 9 -> new TvDialog(this).setItems(new String[]{"Vazirmatn",tr("قلم سیستم","System font"),tr("تغییر سایه","Toggle shadow"),tr("تغییر فاصلهٔ خطوط","Toggle line spacing")},(dialog,w)->{
+                    if(w<2)prefs.put("caption_system",w==1);
+                    else {String k=w==2?"caption_shadow":"caption_space";prefs.put(k,!prefs.flag(k,w==2));}
+                    applySubtitleStyle();previewSubtitle();
+                }).show();
+            }
+        }).show();
     }
+    private long pointA=-1,pointB=-1;
+    private int pendingNext;
+    private boolean foreground;
+    private final Runnable checkLoop=new Runnable(){
+        public void run(){
+            if(player==null||pointB<0||!foreground)return;
+            if(player.isPlaying()&&player.getCurrentPosition()>=pointB)player.seekTo(pointA);
+            timer.postDelayed(this,120);
+        }
+    };
+    private void resetLoop(){
+        timer.removeCallbacks(checkLoop);pointA=pointB=-1;
+    }
+    private final Runnable countdown=new Runnable(){
+        public void run(){
+            if(!foreground||player==null||player.getPlayWhenReady()||!player.hasNextMediaItem())return;
+            if(pendingNext<=0){player.seekToNextMediaItem();player.play();return;}
+            ((TextView)findViewById(R.id.playerTitle)).setText(getString(R.string.next_seconds,pendingNext--));
+            timer.postDelayed(this,1000);
+        }
+    };
+    private CharSequence beforeCountdown;
+    private void cancelNext(){
+        timer.removeCallbacks(countdown);
+        if(beforeCountdown!=null){
+            ((TextView)findViewById(R.id.playerTitle)).setText(beforeCountdown);
+            beforeCountdown=null;
+        }
+    }
+    private void queueOptions(){
+        new TvDialog(this).setTitle(R.string.queue_options).setItems(new String[]{
+            tr("رد کردن تیتراژ","Skip intro"),
+            tr("تکرار بخشی از فیلم","Loop segment")+" · "+(pointA<0?"A":pointB<0?"B":"×"),
+            tr("پخش قسمت بعدی","Next episode"),
+            tr("بزرگ‌نمایی تصویر","Picture zoom")},(dialog,x)->{
+            if(x==2){
+                new TvDialog(this).setSingleChoiceItems(new String[]{tr("خودکار","Automatic"),tr("توقف","Pause"),tr("شمارش معکوس ۵ ثانیه","5 second countdown")},
+                    prefs.number("queue_end",0),(d,w)->{
+                        d.dismiss();prefs.put("queue_end",w);
+                        player.setPauseAtEndOfMediaItems(w!=0&&!listening.music());
+                    }).show();return;
+            }
+            if(x==3){
+                new TvDialog(this).setItems(new String[]{"100%","110%","125%","150%","175%","200%"},(d,w)->{
+                    var surface=playerView.getVideoSurfaceView();
+                    if(surface!=null){
+                        float scale=new float[]{1,1.1f,1.25f,1.5f,1.75f,2}[w];
+                        surface.setScaleX(scale);surface.setScaleY(scale);
+                    }
+                }).show();return;
+            }
+            if(!player.isCurrentMediaItemSeekable()){Toast.makeText(this,tr("قابل جابه‌جایی نیست","Not seekable"),Toast.LENGTH_SHORT).show();return;}
+            if(x==0)new TvDialog(this).setItems(new String[]{"30 s","60 s","90 s","120 s"},(d,w)->player.seekTo(player.getCurrentPosition()+(w+1)*30000L)).show();
+            else if(pointA<0){pointA=player.getCurrentPosition();Toast.makeText(this,"A ✓",Toast.LENGTH_SHORT).show();}
+            else if(pointB<0&&player.getCurrentPosition()>pointA+500){
+                pointB=player.getCurrentPosition();player.seekTo(pointA);checkLoop.run();Toast.makeText(this,"A ↔ B",Toast.LENGTH_SHORT).show();
+            }else{resetLoop();Toast.makeText(this,R.string.subtitle_off,Toast.LENGTH_SHORT).show();}
+        }).show();
+    }
+
     private void showPlayerSettings(){
-        menu(R.string.player_settings,new int[]{R.string.video_options,R.string.audio_options,R.string.subtitle_track,R.string.player_behavior,R.string.playback_info},w->{
+        menu(R.string.player_settings,new int[]{R.string.video_options,R.string.audio_options,R.string.subtitle_track,R.string.player_behavior,R.string.playback_info,R.string.queue_options},w->{
             if(w==0)menu(R.string.video_options,new int[]{R.string.video_track,R.string.aspect_ratio},i->{if(i==0)chooseTrack(C.TRACK_TYPE_VIDEO);else chooseResizeMode();});
-            else if(w==1)menu(R.string.audio_options,new int[]{R.string.audio_track,R.string.playback_speed},i->{if(i==0)chooseTrack(C.TRACK_TYPE_AUDIO);else if(!player.isCurrentMediaItemLive())chooseSpeed();else Toast.makeText(this,R.string.live_speed_unavailable,Toast.LENGTH_SHORT).show();});
+            else if(w==1)menu(R.string.audio_options,new int[]{R.string.audio_track,R.string.playback_speed,R.string.sound_tools},i->{if(i==2)listening.menu();else if(i==0)chooseTrack(C.TRACK_TYPE_AUDIO);else if(!player.isCurrentMediaItemLive())chooseSpeed();else Toast.makeText(this,R.string.live_speed_unavailable,Toast.LENGTH_SHORT).show();});
             else if(w==2)subtitleMenu();
             else if(w==3)menu(R.string.player_behavior,new int[]{R.string.controls_timeout,R.string.start_fullscreen,R.string.resume_playback,R.string.sleep_timer},i->{
                 if(i==0)new TvDialog(this).setTitle(R.string.controls_timeout).setItems(new String[]{"3 s","5 s","10 s",getString(R.string.never_hide)},(d,x)->{int ms=new int[]{3000,5000,10000,0}[x];prefs.put("player_hide",ms);chrome.setTimeout(ms);}).show();
@@ -322,7 +427,7 @@ public class PlayerActivity extends AppCompatActivity {
                 }).show();
                 else {String key=i==1?"player_fullscreen":"player_resume";boolean enabled=prefs.flag(key,true);new TvDialog(this).setTitle(i==1?R.string.start_fullscreen:R.string.resume_playback).setSingleChoiceItems(new String[]{getString(android.R.string.yes),getString(android.R.string.no)},enabled?0:1,(d,x)->{prefs.put(key,x==0);d.dismiss();}).show();}
             });
-            else showDiagnostics();
+            else if(w==5)queueOptions();else showDiagnostics();
         });
     }
     private void chooseSubtitlePosition(){
@@ -331,7 +436,7 @@ public class PlayerActivity extends AppCompatActivity {
     private void chooseSubtitleOpacity(){
         new TvDialog(this).setTitle(R.string.subtitle_opacity).setItems(new String[]{"0%","35%","70%","100%"},(d,w)->{subtitleOpacity=new int[]{0,35,70,100}[w];prefs.put("subtitle_opacity",subtitleOpacity);applySubtitleStyle();previewSubtitle();}).show();
     }
-    private final Runnable clearSubtitlePreview=()->{if(player!=null&&playerView.getSubtitleView()!=null){playerView.render(player.getCurrentCues().cues);playerView.getSubtitleView().setCues(player.getCurrentCues().cues);}};
+    private final Runnable clearSubtitlePreview=()->{if(player!=null&&playerView.getSubtitleView()!=null){desk.refresh();desk.nativeCues(player.getCurrentCues().cues);playerView.getSubtitleView().setCues(player.getCurrentCues().cues);}};
     private void previewSubtitle(){
         SubtitleView view=playerView.getSubtitleView();if(view==null)return;
         view.removeCallbacks(clearSubtitlePreview);
@@ -352,8 +457,8 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void chooseSpeed() {
-        String[] labels = {"0.5×","0.75×","1×","1.25×","1.5×","2×"};
-        float[] speeds = {.5f,.75f,1f,1.25f,1.5f,2f};
+        String[] labels = {"0.25×","0.5×","0.75×","1×","1.25×","1.5×","1.75×","2×","2.5×","3×"};
+        float[] speeds = {.25f,.5f,.75f,1f,1.25f,1.5f,1.75f,2f,2.5f,3f};
         new TvDialog(this).setTitle(R.string.playback_speed).setItems(labels, (d,w) -> player.setPlaybackSpeed(speeds[w])).show();
     }
 
@@ -378,7 +483,7 @@ public class PlayerActivity extends AppCompatActivity {
         subtitleStyleIndex=styleIndex;
         SubtitleView subtitleView = playerView.getSubtitleView();
         if (subtitleView == null) return;
-        Typeface typeface = FontManager.vazirmatn(this);
+        Typeface typeface = prefs.flag("caption_system",false)?Typeface.DEFAULT:FontManager.vazirmatn(this);
         int foreground = styleIndex == 1 ? Color.YELLOW : Color.WHITE;
         int background = styleIndex == 2 ? Color.TRANSPARENT : (Math.round(subtitleOpacity*2.55f)<<24);
         subtitleView.setApplyEmbeddedStyles(false);
@@ -389,40 +494,6 @@ public class PlayerActivity extends AppCompatActivity {
         subtitleView.setStyle(new CaptionStyleCompat(foreground, background, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, typeface));
     }
 
-    private void chooseSubtitleOffset(){
-        if(subtitleOriginal==null){Toast.makeText(this,R.string.subtitle_timing_hint,Toast.LENGTH_LONG).show();return;}
-        String[] labels={"−1 s","−0.10 s","0","+0.10 s","+1 s"};
-        int[] delta={-1000,-100,0,100,1000};
-        new TvDialog(this).setTitle(getString(R.string.subtitle_timing)+" ("+subtitleOffsetMs+" ms)").setItems(labels,(d,w)->{subtitleOffsetMs=w==2?0:Math.max(-60000,Math.min(60000,subtitleOffsetMs+delta[w]));applySubtitleOffset();}).show();
-    }
-    private final List<java.io.File> subtitleFiles=new ArrayList<>();
-    private void applySubtitleOffset(){
-        int generation=++subtitleGeneration;
-        String original=subtitleOriginal;
-        long offset=subtitleOffsetMs;
-        subtitleWorker.execute(()->{
-            java.io.File temp=null;
-            try{
-                temp=java.io.File.createTempFile("subtitle-",".txt",getCacheDir());
-                try(java.io.OutputStream out=new java.io.FileOutputStream(temp)){
-                    out.write(SubtitleTiming.shift(original,offset).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                }
-                java.io.File ready=temp;
-                runOnUiThread(()->{
-                    if(isDestroyed()||isFinishing()||generation!=subtitleGeneration){ready.delete();return;}
-                    subtitleFiles.add(ready);
-                    externalSubtitles.clear();
-                    externalSubtitles.add(new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(ready))
-                        .setMimeType(subtitleMimeType).setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                        .setLabel(getString(R.string.external_subtitle)).build());
-                    setMediaItem(player.getPlayWhenReady());
-                });
-            }catch(Exception e){
-                if(temp!=null)temp.delete();
-                runOnUiThread(()->{if(!isDestroyed()&&generation==subtitleGeneration)Toast.makeText(this,R.string.subtitle_load_failed,Toast.LENGTH_LONG).show();});
-            }
-        });
-    }
     private void chooseTrack(int type){
         List<String> labels=new ArrayList<>();List<androidx.media3.common.TrackSelectionOverride> choices=new ArrayList<>();
         labels.add(getString(R.string.quality_auto));choices.add(null);
@@ -440,6 +511,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
         }
         new TvDialog(this).setItems(labels.toArray(new String[0]),(d,w)->{
+            if(type==C.TRACK_TYPE_TEXT)desk.clear();
             androidx.media3.common.TrackSelectionParameters.Builder params=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,type==C.TRACK_TYPE_TEXT&&w==1);
             if(choices.get(w)!=null)params.setOverrideForType(choices.get(w));player.setTrackSelectionParameters(params.build());
         }).show();
@@ -451,52 +523,12 @@ public class PlayerActivity extends AppCompatActivity {
                 +(f.frameRate>0?" / "+Math.round(f.frameRate)+" fps":"")+(f.bitrate>0?" / "+(f.bitrate/1000)+" kbps":"");
         new TvDialog(this).setTitle(R.string.playback_info).setMessage(info).setPositiveButton(android.R.string.ok,null).show();
     }
-    private ArrayList<String> photos;
-    private int photoIndex,photoGeneration;
-    private boolean slideshow;
-    private ImageView image;
-    private final Runnable advance=()->stepImage(1);
-    private void stepImage(int delta){
-        timer.removeCallbacks(advance);
-        photoIndex=Math.floorMod(photoIndex+delta,photos.size());
-        decodeImage(photos.get(photoIndex));
-        if(slideshow)timer.postDelayed(advance,5000);
-    }
-    private void showImage(String url) {
-        android.widget.FrameLayout frame=new android.widget.FrameLayout(this);frame.setBackgroundColor(Color.BLACK);
-        image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);frame.addView(image,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        android.widget.Button back=new android.widget.Button(this);back.setText(R.string.back);back.setOnClickListener(v->finish());frame.addView(back,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.START));setContentView(frame);
-        photos=getIntent().getStringArrayListExtra("photos");
-        photoIndex=getIntent().getIntExtra("photo",0);
-        if(photos==null||photos.isEmpty())photos=new ArrayList<>(List.of(url));
-        if(photos.size()>1){
-            android.widget.LinearLayout controls=new android.widget.LinearLayout(this);
-            controls.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_LTR);
-            for(int delta=-1;delta<=1;delta++){
-                int step=delta;
-                android.widget.Button b=new android.widget.Button(this);
-                b.setText(step==0?R.string.slideshow:step<0?R.string.video_prev:R.string.video_next);
-                b.setOnClickListener(v->{
-                    if(step==0){slideshow=!slideshow;b.setText(slideshow?R.string.pause_slides:R.string.slideshow);}
-                    stepImage(step);
-                });controls.addView(b);
-            }
-            frame.addView(controls,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL));
-        }
-        FontManager.apply(this,frame);
-        decodeImage(url);
-    }
-    private void decodeImage(String url){
-        int generation=++photoGeneration;
-        subtitleWorker.execute(()->{
-            try{
-                if(generation!=photoGeneration)return;Uri uri=Uri.parse(url);android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;
-                try(java.io.InputStream in=getContentResolver().openInputStream(uri)){android.graphics.BitmapFactory.decodeStream(in,null,options);}
-                options.inSampleSize=1;while(options.outWidth/options.inSampleSize>1920||options.outHeight/options.inSampleSize>1080)options.inSampleSize*=2;options.inJustDecodeBounds=false;
-                android.graphics.Bitmap bitmap;try(java.io.InputStream in=getContentResolver().openInputStream(uri)){bitmap=android.graphics.BitmapFactory.decodeStream(in,null,options);}
-                runOnUiThread(()->{if(!isDestroyed()&&generation==photoGeneration){image.setImageBitmap(bitmap);if(bitmap==null)Toast.makeText(this,R.string.no_media,Toast.LENGTH_SHORT).show();}else if(bitmap!=null)bitmap.recycle();});
-            }catch(Exception e){runOnUiThread(()->Toast.makeText(this,R.string.no_media,Toast.LENGTH_SHORT).show());}
-        });
+    private Gallery gallery;
+    private final ActivityResultLauncher<String[]> musicPicker=registerForActivityResult(
+        new ActivityResultContracts.OpenDocument(),uri->{if(gallery!=null)gallery.music(uri);});
+    void pickMusic(){
+        try{musicPicker.launch(new String[]{"audio/*"});}
+        catch(RuntimeException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}
     }
 
     private String subtitleMime(String raw) {
@@ -526,7 +558,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     private boolean isImage(String url, String mime) {
         if (mime != null && mime.startsWith("image/")) return true;
-        return url.toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|webp|gif|bmp)(\\?.*)?$");
+        return url.toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|webp|gif|bmp|heic|heif|avif)(\\?.*)?$");
     }
 
     private String originOf(String referer) {
@@ -548,18 +580,18 @@ public class PlayerActivity extends AppCompatActivity {
     static String headersToJson(Map<String,String> headers) { return new JSONObject(headers == null ? Map.of() : headers).toString(); }
 
 
-    @Override protected void onStart(){super.onStart();if(slideshow)timer.postDelayed(advance,5000);}
+    @Override protected void onStart(){super.onStart();foreground=true;checkLoop.run();if(gallery!=null)gallery.start();}
     private void savePosition(long position){
         if(prefs.flag("player_resume",true)&&!getIntent().getBooleanExtra("private",false))
             new MediaHistory(this).save(mediaUrl,((TextView)findViewById(R.id.playerTitle)).getText().toString(),position,player.getDuration());
     }
     @Override protected void onStop(){
-        super.onStop();timer.removeCallbacks(advance);
+        super.onStop();foreground=false;cancelNext();timer.removeCallbacks(checkLoop);if(gallery!=null)gallery.stop();
         if(player!=null){
             if(!player.isCurrentMediaItemLive()&&player.isCurrentMediaItemSeekable()&&!player.getCurrentTimeline().isEmpty()&&player.getPlayerError()==null)
                 savePosition(player.getPlaybackState()==Player.STATE_ENDED?0:player.getCurrentPosition());
-            health.cancel();player.pause();
+            health.cancel();if(listening==null||!listening.background||isFinishing())player.pause();
         }
     }
-    @Override protected void onDestroy() { timer.removeCallbacksAndMessages(null);if(health!=null)health.release();if(chrome!=null)chrome.close();if(playerView!=null&&playerView.getSubtitleView()!=null)playerView.getSubtitleView().removeCallbacks(clearSubtitlePreview);subtitleWorker.shutdownNow(); if (player != null) { player.release(); player = null; } for(java.io.File file:subtitleFiles)file.delete();super.onDestroy(); }
+    @Override protected void onDestroy() { timer.removeCallbacksAndMessages(null);if(health!=null)health.release();if(chrome!=null)chrome.close();if(playerView!=null&&playerView.getSubtitleView()!=null)playerView.getSubtitleView().removeCallbacks(clearSubtitlePreview);if(gallery!=null)gallery.close();if(listening!=null)listening.close();subtitleWorker.shutdownNow(); if (player != null) { player.release(); player = null; } if(desk!=null)desk.clear();super.onDestroy(); }
 }

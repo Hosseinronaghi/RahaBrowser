@@ -10,6 +10,9 @@
     <uses-feature android:name="android.software.leanback" android:required="true"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <application
         android:allowBackup="false"
         android:banner="@drawable/raha_banner"
@@ -38,5 +41,6 @@
                 <data android:scheme="https"/>
             </intent-filter>
         </activity>
+        <service android:name=".MusicService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="mediaPlayback"/>
     </application>
 </manifest>

@@ -290,6 +290,7 @@ public class LocalMediaActivity extends AppCompatActivity {
         startActivity(new Intent(this,PlayerActivity.class)
             .putExtra(PlayerActivity.EXTRA_URL,entry.uri().toString())
             .putExtra(PlayerActivity.EXTRA_TITLE,entry.name())
+            .putExtra(PlayerActivity.EXTRA_MIME_TYPE,entry.mime())
             .putStringArrayListExtra("local_queue",urls).putStringArrayListExtra("local_titles",titles)
             .putStringArrayListExtra("sidecars",captions).putExtra("local_index",index));
     }
@@ -314,13 +315,13 @@ public class LocalMediaActivity extends AppCompatActivity {
     private boolean supported(String name, String mime) {
         if (mime != null && (mime.startsWith("video/") || mime.startsWith("audio/") || mime.startsWith("image/"))) return true;
         if (name == null) return false;
-        return name.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|avi|mov|ts|m2ts|mp3|aac|m4a|flac|ogg|wav|jpg|jpeg|png|webp|gif|bmp)$");
+        return name.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|avi|mov|ts|m2ts|mp3|aac|m4a|m4b|flac|ogg|oga|opus|wav|amr|jpg|jpeg|png|webp|gif|bmp|heic|heif|avif)$");
     }
 
     private String guessMime(String name) {
         String n = name.toLowerCase(Locale.ROOT);
-        if (n.matches(".*\\.(jpg|jpeg|png|webp|gif|bmp)$")) return "image/*";
-        if (n.matches(".*\\.(mp3|aac|m4a|flac|ogg|wav)$")) return "audio/*";
+        if (n.matches(".*\\.(jpg|jpeg|png|webp|gif|bmp|heic|heif|avif)$")) return "image/*";
+        if (n.matches(".*\\.(mp3|aac|m4a|m4b|flac|ogg|oga|opus|wav|amr)$")) return "audio/*";
         return "video/*";
     }
 }

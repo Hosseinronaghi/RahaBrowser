@@ -29,6 +29,7 @@ final class Transport implements Player.Listener {
         remaining=root.findViewById(R.id.remaining);
         bar=root.findViewById(R.id.positionBar);
         play.setOnClickListener(v->toggle());
+        play.setOnLongClickListener(v->host.findViewById(R.id.playerSettings).performClick());
         prev.setOnClickListener(v->player.seekToPreviousMediaItem());
         next.setOnClickListener(v->next());
         rew.setOnClickListener(v->player.seekBack());
