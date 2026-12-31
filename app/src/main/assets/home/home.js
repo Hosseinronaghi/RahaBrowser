@@ -2,6 +2,9 @@
   const byId = id => document.getElementById(id);
   const input = byId('q');
   const more = byId('historyMore');
+  const quick = byId('shortcuts');
+  const sites = Array.from(quick.children).slice(0,5);
+  const addTab = byId('newTab').parentElement;
   let expanded = false;
   let history = [];
   let labels;
@@ -45,6 +48,14 @@
       name.textContent = entry.title || host || entry.url;
       button.title = name.textContent;
       button.append(icon, name);
+      if (container === 'watch') {
+        const meta = document.createElement('span');
+        meta.className='watch-meta';
+        const minutes = Math.ceil(Math.max(0,entry.duration-entry.position)/60000);
+        const fa=document.documentElement.lang==='fa';
+        meta.textContent = minutes>0 ? (fa ? minutes.toLocaleString('fa-IR')+' دقیقه مانده' : minutes+' min left') : (fa?'ادامهٔ پخش':'Resume');
+        button.appendChild(meta);
+      }
       list.appendChild(button);
     }
   }
@@ -72,7 +83,7 @@
     const controls = Array.from(document.querySelectorAll('button,input'))
       .filter(node => !node.disabled && node.getClientRects().length);
     if (!controls.includes(current)) {
-      if (key === 'up' && window.scrollY === 0) return false;
+      if (key === 'up' && window.scrollY === 0) {byId('more').focus();return true;}
       input.focus();
       return true;
     }
@@ -97,16 +108,26 @@
       const forward = {left: -dx, right: dx, up: -dy, down: dy}[key];
       if (!(forward > 1)) continue;
       const side = horizontal ? Math.abs(dy) : Math.max(0, box.left - centerX(origin), centerX(origin) - box.right);
-      const score = forward + side * 2;
+      const heading = node.classList.contains('more') && !horizontal && key==='down' && node.id!=='historyMore';
+      const score = forward + side * 2 + (heading?80:0);
       if (score < best) { nearest = node; best = score; }
     }
     if (nearest) nearest.focus();
-    else if (key === 'up') return false;
+    else if (key === 'up') window.scrollTo(0,0);
     return true;
   }
 
   window.RahaHomePage = {
     remote,
+    frames(images) {
+      if(document.body.classList.contains('private'))return;
+      for(const b of byId('watch').children){
+        const jpeg=images[b.dataset.url];
+        if(jpeg && /^[A-Za-z0-9+/=]+$/.test(jpeg)) {
+          b.style.background='linear-gradient(0deg,#000d,transparent),url(data:image/jpeg;base64,'+jpeg+') center/cover';
+        }
+      }
+    },
     render(data) {
       document.documentElement.dir = data.dir;
       document.documentElement.lang = data.lang;
@@ -126,6 +147,24 @@
       if (data.private) labels.title += data.lang === 'fa' ? ' · خصوصی' : ' · Private';
       byId('quickSection').hidden = data.shortcuts === false;
       byId('favSection').hidden = data.pins === false;
+      const fa = data.lang === 'fa';
+      const order = typeof data.order==='string'?data.order:'01234';
+      sites.forEach((site,i)=>{site.hidden=!order.includes(String(i))});
+      for(const i of order) if(sites[i]) quick.insertBefore(sites[i],addTab);
+      byId('tabsCount').textContent=(data.tabs||1).toLocaleString(fa?'fa-IR':'en');
+      byId('iptvName').textContent=fa?'تلویزیون':'Live TV';
+      byId('filesName').textContent=fa?'فایل‌ها':'Files';
+      byId('edit').textContent=fa?'ویرایش':'Edit';
+      byId('organize').textContent=fa?'مدیریت':'Manage';
+      sites[4].querySelector('.name').textContent=fa?'ویکی‌پدیا':'Wikipedia';
+      for(const [id,title] of Object.entries({tabs:fa?'تب‌ها':'Tabs',theme:fa?'تغییر پوسته':'Switch theme',more:fa?'ابزارهای بیشتر':'More tools'})){
+        byId(id).setAttribute('aria-label',title);
+        byId(id).title=title;
+      }
+      byId('organize').hidden=byId('edit').hidden=!!data.private;
+      byId('favSection').hidden=data.pins===false||!(data.favorites||[]).length;
+      const fav=byId('favorites');
+      fav.style.gridTemplateColumns=data.cols?'repeat('+Math.min(data.cols,Math.max(2,Math.floor(innerWidth/105)))+',minmax(0,1fr))':'';
       document.title = labels.title;
       const text = {title:'title', searchButton:'search', quickTitle:'quick', favTitle:'fav', recentTitle:'recent', newTab:'newTab'};
       for (const id in text) byId(id).textContent = labels[text[id]];
@@ -135,7 +174,7 @@
       const focused = document.activeElement;
       const actionUrl = focused && focused.dataset.url;
       const activeList = actionUrl && focused.parentElement.id;
-      cards('favorites', data.favorites || [], labels.empty);
+      cards('favorites', data.favorites || []);
       const watch = data.private ? [] : data.watch || [];
       byId('watchSection').hidden = !watch.length;
       byId('watchTitle').textContent = data.lang === 'fa' ? 'ادامهٔ تماشا' : 'Continue watching';

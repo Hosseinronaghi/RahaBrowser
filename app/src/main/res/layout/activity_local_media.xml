@@ -37,7 +37,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
-        <Button android:id="@+id/scanStorageButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/focusable_button" android:text="@string/scan_storage" android:textColor="@color/toolbar_text"/>
+        <Button android:id="@+id/scanStorageButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minHeight="48dp" android:textAllCaps="false" android:background="@drawable/focusable_button" android:text="@string/scan_storage" android:textColor="@color/toolbar_text"/>
         <Button android:id="@+id/selectFolderButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:background="@drawable/focusable_button" android:text="@string/select_usb_folder" android:textColor="@color/toolbar_text"/>
         <Button android:id="@+id/selectSingleFileButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:background="@drawable/focusable_button" android:text="@string/select_file" android:textColor="@color/toolbar_text"/>
     </LinearLayout>

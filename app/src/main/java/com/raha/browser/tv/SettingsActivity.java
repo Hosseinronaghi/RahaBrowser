@@ -86,6 +86,45 @@ public class SettingsActivity extends AppCompatActivity {
         });
     }
     private AppSettings settings;
+    private TvSettings navigation;
+    @Override protected void onSaveInstanceState(Bundle out){
+        out.putInt("section", navigation.getSection());
+        super.onSaveInstanceState(out);
+    }
+    private void confirmClear(int name,Runnable action){
+        new TvDialog(this).setMessage(getString(R.string.clear_confirm,getString(name)))
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(android.R.string.ok,(d,i)->{
+                action.run();
+                android.widget.Toast.makeText(this,R.string.history_cleared,android.widget.Toast.LENGTH_SHORT).show();
+            }).show();
+    }
+    private void bindExtra(){
+        bind(R.id.showWatch,"show_watch",true);
+        bind(R.id.thumbSwitch,"thumbs",true);
+        bind(R.id.startFull,"player_fullscreen",true);
+        bind(R.id.resumePlayback,"player_resume",true);
+        bind(R.id.autoHideWeb,"web_hide",true);
+        findViewById(R.id.editQuick).setOnClickListener(v->HomeEditor.shortcuts(this,settings,()->{}));
+        choice(R.id.favCols,R.string.home_layout,"cols",new int[]{0,5,6,7,8},0);
+        choice(R.id.controlDelay,R.string.player_delay,"player_hide",new int[]{3000,5000,10000,0},3000);
+    }
+    private void choice(int id,int label,String key,int[] values,int defaultValue){
+        Button b=findViewById(id);
+        String[] names=new String[values.length];
+        int selected=0;
+        for(int i=0;i<values.length;i++){
+            int n=values[i];
+            if(n==settings.number(key,defaultValue))selected=i;
+            names[i]=id==R.id.favCols?(n==0?getString(R.string.language_auto):String.format(java.util.Locale.getDefault(),"%d",n))
+                :(n==0?getString(R.string.never):getString(R.string.sec_fmt,n/1000));
+        }
+        int current=selected;
+        b.setText(getString(label)+": "+names[current]);
+        b.setOnClickListener(v->new TvDialog(this).setTitle(label).setSingleChoiceItems(names,current,(d,i)->{
+            settings.put(key,values[i]);d.dismiss();choice(id,label,key,values,defaultValue);
+        }).show());
+    }
     private Button themeButton, languageButton, directionButton, voiceLanguageButton, qualityButton;
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState); setContentView(R.layout.activity_settings); FontManager.apply(this, findViewById(android.R.id.content)); settings=new AppSettings(this);
@@ -104,15 +143,15 @@ public class SettingsActivity extends AppCompatActivity {
         bind(R.id.showPins,"pins",true);
         bind(R.id.showRecent,"recent",true);
         bind(R.id.showQuick,"shortcuts",true);
-        bind(R.id.showWatch,"player_resume",true);
-        findViewById(R.id.clearWatch).setOnClickListener(v->{
+        bindExtra();
+        findViewById(R.id.clearWatch).setOnClickListener(v->confirmClear(R.string.watch_history,()->{
             getSharedPreferences("resume",0).edit().clear().apply();
-            android.widget.Toast.makeText(this,R.string.history_cleared,android.widget.Toast.LENGTH_SHORT).show();
-        });
+            HomePreviews.clear(this);
+        }));
         themeButton=findViewById(R.id.themeSetting); languageButton=findViewById(R.id.languageSetting); directionButton=findViewById(R.id.directionSetting); voiceLanguageButton=findViewById(R.id.voiceLanguageSetting); qualityButton=findViewById(R.id.qualitySetting);
         findViewById(R.id.backSettings).setOnClickListener(v->finish());
         themeButton.setOnClickListener(v->chooseTheme()); languageButton.setOnClickListener(v->chooseLanguage()); directionButton.setOnClickListener(v->chooseDirection()); voiceLanguageButton.setOnClickListener(v->chooseVoiceLanguage()); qualityButton.setOnClickListener(v->chooseQuality());
-        findViewById(R.id.clearHistorySetting).setOnClickListener(v->{new BrowserStore(this).clearHistory(); android.widget.Toast.makeText(this,R.string.history_cleared,android.widget.Toast.LENGTH_SHORT).show();});
+        findViewById(R.id.clearHistorySetting).setOnClickListener(v->confirmClear(R.string.recent_visits,()->new BrowserStore(this).clearHistory()));
         android.widget.Switch voice=findViewById(R.id.voiceCommandsSetting); voice.setChecked(settings.voiceCommands()); voice.setOnCheckedChangeListener((b,c)->settings.put("voice_commands",c));
         SeekBar speed=findViewById(R.id.pointerSpeedSetting); speed.setProgress(Math.max(1,Math.min(60,(int)settings.pointerSpeed()))); speed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean f){settings.put("pointer_speed",(float)Math.max(8,p));}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});
         findViewById(R.id.exportBackup).setOnClickListener(v->new TvDialog(this)
@@ -121,11 +160,18 @@ public class SettingsActivity extends AppCompatActivity {
             }).setNegativeButton(android.R.string.cancel,null).show());
         findViewById(R.id.importBackup).setOnClickListener(v->{try{openBackup.launch(new String[]{"application/json","text/plain","application/octet-stream"});}catch(android.content.ActivityNotFoundException e){backupResult(false);}});
         refreshLabels();
+        navigation=new TvSettings(this,savedInstanceState==null?0:savedInstanceState.getInt("section"));
+        getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
+            @Override public void handleOnBackPressed(){navigation.back();}
+        });
     }
     private void bind(int id,String key,boolean fallback){
         android.widget.Switch toggle=findViewById(id);
         toggle.setChecked(settings.flag(key,fallback));
-        toggle.setOnCheckedChangeListener((v,b)->settings.put(key,b));
+        toggle.setOnCheckedChangeListener((v,b)->{
+            settings.put(key,b);
+            if(!b && id==R.id.thumbSwitch)HomePreviews.clear(this);
+        });
     }
     private void chooseTheme(){String[] labels={getString(R.string.theme_dark),getString(R.string.theme_light),getString(R.string.theme_system)};String[] vals={"dark","light","system"};new TvDialog(this).setTitle(R.string.theme).setItems(labels,(d,w)->{settings.put("theme",vals[w]);int mode=w==1?AppCompatDelegate.MODE_NIGHT_NO:w==2?AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM:AppCompatDelegate.MODE_NIGHT_YES;AppCompatDelegate.setDefaultNightMode(mode);refreshLabels();}).show();}
     private void chooseLanguage(){String[] labels={getString(R.string.language_auto),"فارسی","English"};String[] vals={"auto","fa","en"};new TvDialog(this).setTitle(R.string.language).setItems(labels,(d,w)->{settings.put("language",vals[w]);AppCompatDelegate.setApplicationLocales("auto".equals(vals[w])?LocaleListCompat.getEmptyLocaleList():LocaleListCompat.forLanguageTags(vals[w]));refreshLabels();}).show();}

@@ -124,6 +124,7 @@ public class IptvActivity extends AppCompatActivity {
                 TextView row=(TextView)super.getView(index,recycled,parent);
                 row.setTypeface(FontManager.vazirmatn(getContext()));
                 Channel station=visibleChannels.get(index);
+                row.setActivated(station.equals(active));
                 icons.bind(row,station.logo());
                 row.setText((station.equals(active)?"▶  ":"")+(index+1)+"   "+(favorites.contains(key(station))?"★  ":"")+getItem(index));
                 return row;

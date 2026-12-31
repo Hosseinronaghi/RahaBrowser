@@ -24,12 +24,16 @@ permissions:
   contents: read
   actions: read
 
+concurrency:
+  group: raha-android-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: Validate and build universal APK
     env:
       TRACK: ${{ inputs.signing || 'qa' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
 
     steps:
       - name: Reject signed builds off main
@@ -96,8 +100,14 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/raha-home-test"
           source "$RUNNER_TEMP/raha-home-test/bin/activate"
           python -m pip install playwright==1.56.0
-          python -m playwright install --with-deps chromium
+          export CHROME_BIN="$(command -v google-chrome)"
           python tests/test_home.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: home-views
+          path: ${{ runner.temp }}/home-*.png
+          retention-days: 5
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -160,7 +170,8 @@ jobs:
           keystore="$RUNNER_TEMP/raha-release.jks"
           printf '%s' "$store" | base64 --decode > "$keystore"
           export RAHA_CHECK_STORE_PASS="$store_pass"
-          LC_ALL=C keytool -exportcert -keystore "$keystore" -storepass:env RAHA_CHECK_STORE_PASS -alias "$alias" > "$RUNNER_TEMP/raha-signer.der"
+          # JVM warnings may be written to stdout. Only hash the binary certificate.
+          LC_ALL=C keytool -exportcert -keystore "$keystore" -storepass:env RAHA_CHECK_STORE_PASS -alias "$alias" -file "$RUNNER_TEMP/raha-signer.der"
           actual="$(sha256sum "$RUNNER_TEMP/raha-signer.der" | cut -d' ' -f1)"
           [[ "$actual" == "$expected" ]] || { echo "Keystore signer does not match the pinned certificate."; exit 1; }
           {
@@ -172,19 +183,19 @@ jobs:
             echo "RAHA_KEY_PASSWORD=$key_pass"
           } >> "$GITHUB_ENV"
 
-      - name: Checkout build 26 for upgrade test
+      - name: Checkout build 32 for upgrade test
         if: github.event_name == 'pull_request'
         uses: actions/checkout@v5
         with:
-          ref: 64ad1a2e21f9b82ad0d863882d2a2c31eb4d63f7
-          path: baseline26
+          ref: 988142b12457838bf2ced991d1945872e6827f51
+          path: baseline32
           persist-credentials: false
       - name: Build QA upgrade baseline
         if: github.event_name == 'pull_request'
         run: |
-          gradle -p baseline26 --no-daemon :app:assembleCompact
+          gradle -p baseline32 --no-daemon :app:assembleCompact
           mkdir -p release-files
-          cp baseline26/app/build/outputs/apk/compact/*.apk release-files/base26.apk
+          cp baseline32/app/build/outputs/apk/compact/*.apk release-files/base32.apk
 
       - name: Build universal APK
         shell: bash
@@ -209,7 +220,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging offline/RahaBrowser-unsigned.apk > offline/manifest.txt
           code=$(awk '/^        versionCode = /{print $3}' app/build.gradle.kts)
           version=$(awk '/^        versionName = /{print $3}' app/build.gradle.kts | tr -d '"')
-          test "$code" -gt 26
+          test "$code" -gt 32
           grep -F "package: name='com.raha.browser.tv' versionCode='$code' versionName='$version'" offline/manifest.txt
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" offline/
       - uses: actions/upload-artifact@v7
@@ -239,7 +250,7 @@ jobs:
           esac
           test "$id" = "$expected_id"
           version_code="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "1s/.*versionCode='\([0-9]*\)'.*/\1/p")"
-          test "$version_code" -gt 26
+          test "$version_code" -gt 32
           test "$TRACK" = "$RAHA_SIGNING_MODE"
           if [[ "$RAHA_SIGNING_MODE" != qa ]]; then
             actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' release-files/SIGNATURE.txt)"
@@ -265,11 +276,13 @@ jobs:
         run: rm -f "$RUNNER_TEMP/raha-release.jks" "$RUNNER_TEMP/raha-signer.der"
 
   smoke:
+    needs: build
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      - uses: android-actions/setup-android@v4
       - name: Boot Android and test the packaged APK
         shell: bash
         run: |
@@ -297,21 +310,17 @@ jobs:
           adb shell settings put secure immersive_mode_confirmations confirmed
           adb shell input keyevent 82
           adb shell wm density 180
-      - name: Wait for verified artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for i in {1..115}; do
-            if gh run download "$GITHUB_RUN_ID" --name RahaBrowser-qa --dir candidate; then exit 0; fi
-            sleep 5
-          done
-          exit 1
+      - name: Download verified APKs
+        uses: actions/download-artifact@v5
+        with:
+          name: RahaBrowser-qa
+          path: candidate
       - name: Run playback checks
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           trap 'adb emu kill || true' EXIT
-          adb install candidate/base26.apk
-          adb shell dumpsys package com.raha.browser.tv.qa | grep 'versionCode=26 '
+          adb install candidate/base32.apk
+          adb shell dumpsys package com.raha.browser.tv.qa | grep 'versionCode=32 '
           adb shell am start -W -n com.raha.browser.tv.qa/com.raha.browser.tv.MainActivity
           sleep 3
           adb install -r candidate/RahaBrowser-qa.apk
@@ -319,3 +328,13 @@ jobs:
           adb shell dumpsys package com.raha.browser.tv.qa | grep "versionCode=$code "
           adb shell am force-stop com.raha.browser.tv.qa
           python tests/device.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tv-views
+          path: |
+            ${{ runner.temp }}/home.png
+            ${{ runner.temp }}/tools.png
+            ${{ runner.temp }}/settings.png
+            ${{ runner.temp }}/player.png
+          retention-days: 5

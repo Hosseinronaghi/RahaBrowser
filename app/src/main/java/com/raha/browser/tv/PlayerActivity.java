@@ -39,7 +39,7 @@ import java.util.Map;
 
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public class PlayerActivity extends AppCompatActivity {
-    public static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 Chrome/124.0 Safari/537.36 RahaTVBrowser/1.0";
+    public static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 Chrome/124.0 Safari/537.36 RahaTVBrowser/1.1";
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_REFERER = "referer";
     public static final String EXTRA_USER_AGENT = "user_agent";
@@ -99,7 +99,7 @@ public class PlayerActivity extends AppCompatActivity {
         title.setText(displayTitle!=null?displayTitle:Uri.parse(mediaUrl).getHost());
         findViewById(R.id.playerStop).setOnClickListener(v->{player.pause();finish();});
         findViewById(R.id.playerBack).setOnClickListener(v -> finish());
-        findViewById(R.id.playerSubtitle).setOnClickListener(v -> {try{resumeAfterPicker=player.getPlayWhenReady();subtitlePicker.launch(new String[]{"*/*"});}catch(android.content.ActivityNotFoundException | SecurityException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}});
+        findViewById(R.id.playerSubtitle).setOnClickListener(v -> subtitleMenu());
         findViewById(R.id.playerSettings).setOnClickListener(v -> showPlayerSettings());
 
         prefs=new AppSettings(this);
@@ -194,7 +194,16 @@ public class PlayerActivity extends AppCompatActivity {
                 if(chrome!=null)chrome.updateQueue();
             }
             @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize size){originalSize(size);}
-            @Override public void onRenderedFirstFrame(){if(firstFrameMs<0)firstFrameMs=android.os.SystemClock.elapsedRealtime()-prepareAt;}
+            @Override public void onRenderedFirstFrame(){if(firstFrameMs<0){
+                    firstFrameMs=android.os.SystemClock.elapsedRealtime()-prepareAt;
+                    if(!getIntent().getBooleanExtra("private",false)){
+                        String url=mediaUrl;
+                        playerView.postDelayed(()->{
+                            if(!isFinishing()&&!isDestroyed()&&url.equals(mediaUrl)&&player!=null&&player.isPlaying())
+                                HomePreviews.capture(PlayerActivity.this,url,playerView.getVideoSurfaceView());
+                        },1500);
+                    }
+                }}
             @Override public void onPlaybackStateChanged(int state){
                 if(state==Player.STATE_ENDED&&chrome!=null){savePosition(0);chrome.reveal();}
                 long now=android.os.SystemClock.elapsedRealtime();
@@ -294,13 +303,17 @@ public class PlayerActivity extends AppCompatActivity {
         String[] labels=new String[entries.length];for(int i=0;i<entries.length;i++)labels[i]=getString(entries[i]);
         new TvDialog(this).setTitle(title).setItems(labels,(d,w)->action.accept(w)).show();
     }
+    private void pickSubtitle(){try{resumeAfterPicker=player.getPlayWhenReady();subtitlePicker.launch(new String[]{"*/*"});}catch(android.content.ActivityNotFoundException | SecurityException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_LONG).show();}}
+    private void subtitleMenu(){
+        menu(R.string.subtitle_track,new int[]{R.string.subtitle_track,R.string.add_subtitle,R.string.subtitle_size,R.string.subtitle_style,R.string.subtitle_position,R.string.subtitle_opacity,R.string.subtitle_timing},i->{
+                switch(i){case 0->chooseTrack(C.TRACK_TYPE_TEXT);case 1->pickSubtitle();case 2->chooseSubtitleSize();case 3->chooseSubtitleStyle();case 4->chooseSubtitlePosition();case 5->chooseSubtitleOpacity();default->chooseSubtitleOffset();}
+            });
+    }
     private void showPlayerSettings(){
         menu(R.string.player_settings,new int[]{R.string.video_options,R.string.audio_options,R.string.subtitle_track,R.string.player_behavior,R.string.playback_info},w->{
             if(w==0)menu(R.string.video_options,new int[]{R.string.video_track,R.string.aspect_ratio},i->{if(i==0)chooseTrack(C.TRACK_TYPE_VIDEO);else chooseResizeMode();});
             else if(w==1)menu(R.string.audio_options,new int[]{R.string.audio_track,R.string.playback_speed},i->{if(i==0)chooseTrack(C.TRACK_TYPE_AUDIO);else if(!player.isCurrentMediaItemLive())chooseSpeed();else Toast.makeText(this,R.string.live_speed_unavailable,Toast.LENGTH_SHORT).show();});
-            else if(w==2)menu(R.string.subtitle_track,new int[]{R.string.subtitle_track,R.string.add_subtitle,R.string.subtitle_size,R.string.subtitle_style,R.string.subtitle_position,R.string.subtitle_opacity,R.string.subtitle_timing},i->{
-                switch(i){case 0->chooseTrack(C.TRACK_TYPE_TEXT);case 1->findViewById(R.id.playerSubtitle).performClick();case 2->chooseSubtitleSize();case 3->chooseSubtitleStyle();case 4->chooseSubtitlePosition();case 5->chooseSubtitleOpacity();default->chooseSubtitleOffset();}
-            });
+            else if(w==2)subtitleMenu();
             else if(w==3)menu(R.string.player_behavior,new int[]{R.string.controls_timeout,R.string.start_fullscreen,R.string.resume_playback,R.string.sleep_timer},i->{
                 if(i==0)new TvDialog(this).setTitle(R.string.controls_timeout).setItems(new String[]{"3 s","5 s","10 s",getString(R.string.never_hide)},(d,x)->{int ms=new int[]{3000,5000,10000,0}[x];prefs.put("player_hide",ms);chrome.setTimeout(ms);}).show();
                 else if(i==3)new TvDialog(this).setTitle(R.string.sleep_timer).setItems(new String[]{getString(R.string.subtitle_off),"15 min","30 min","60 min","90 min"},(d,x)->{

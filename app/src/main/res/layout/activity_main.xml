@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@color/browser_backdrop">
 
-    <LinearLayout
+    <LinearLayout android:id="@+id/browserFrame"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
@@ -13,21 +13,19 @@
         <LinearLayout
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="50dp"
             android:background="@color/browser_toolbar"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="8dp">
 
             <ImageButton android:id="@+id/backButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_back" android:contentDescription="@string/back"/>
-            <ImageButton android:id="@+id/forwardButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_forward" android:contentDescription="@string/forward"/>
             <ImageButton android:id="@+id/homeButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_home" android:contentDescription="@string/home"/>
-            <ImageButton android:id="@+id/reloadButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_refresh" android:contentDescription="@string/reload"/>
 
             <EditText
                 android:id="@+id/addressBar" android:saveEnabled="false" android:importantForAutofill="no"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="40dp" android:textSize="16sp"
                 android:layout_marginHorizontal="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/browser_address_background"
@@ -40,37 +38,14 @@
                 android:textColorHint="@color/browser_address_hint"
                 android:textDirection="ltr"/>
 
-            <ImageButton android:id="@+id/voiceButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_mic" android:contentDescription="@string/voice_prompt"/>
             <ImageButton android:id="@+id/favoriteButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_star" android:contentDescription="@string/favorites"/>
-            <ImageButton android:id="@+id/desktopButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_desktop" android:contentDescription="@string/display_mode"/>
-            <ImageButton android:id="@+id/themeButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_theme" android:contentDescription="@string/theme_toggle"/>
             <ImageButton android:id="@+id/tabsButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_tabs" android:contentDescription="@string/tabs"/>
-            <ImageButton android:id="@+id/privateButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_private" android:contentDescription="@string/private_mode"/>
             <ImageButton android:id="@+id/moreButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_more" android:contentDescription="@string/more"/>
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/secondaryToolbar"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:background="@color/browser_toolbar"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingBottom="4dp"
-            android:visibility="gone">
-            <ImageButton android:id="@+id/keyboardButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_keyboard" android:contentDescription="@string/keyboard"/>
-            <ImageButton android:id="@+id/pairPhone" style="@style/ToolbarIconButton" android:src="@drawable/ic_phone" android:contentDescription="@string/pair_phone"/>
-            <ImageButton android:id="@+id/immersive" style="@style/ToolbarIconButton" android:src="@drawable/ic_expand_video" android:contentDescription="@string/site_screen"/>
-            <ImageButton android:id="@+id/playerButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_play" android:contentDescription="@string/player"/>
-            <ImageButton android:id="@+id/iptvButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_tv" android:contentDescription="@string/iptv"/>
-            <ImageButton android:id="@+id/filesButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_folder" android:contentDescription="@string/files"/>
-            <ImageButton android:id="@+id/settingsButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_settings" android:contentDescription="@string/settings"/>
-            <ImageButton android:id="@+id/closeButton" style="@style/ToolbarIconButton" android:src="@drawable/ic_close" android:contentDescription="@string/close_current_tab"/>
         </LinearLayout>
 
         <ProgressBar android:id="@+id/progressBar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="3dp" android:max="100" android:visibility="gone"/>
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-<FrameLayout android:id="@+id/webContainer" android:layout_width="match_parent" android:layout_height="match_parent"/>    <com.raha.browser.tv.CursorOverlayView
+<FrameLayout android:id="@+id/webContainer" android:importantForAccessibility="yes" android:layout_width="match_parent" android:layout_height="match_parent"/>    <com.raha.browser.tv.CursorOverlayView
         android:id="@+id/cursorOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -81,4 +56,31 @@
 </FrameLayout>
     </LinearLayout>
 
+    <FrameLayout android:id="@+id/secondaryToolbar" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:background="#66000B17"
+        android:visibility="gone" android:clickable="true" android:focusable="false">
+        <ScrollView android:id="@+id/toolsScroll" android:layout_gravity="end"
+            android:layout_width="286dp" android:layout_height="match_parent"
+            android:clickable="true" android:background="@color/browser_backdrop" android:paddingHorizontal="14dp">
+            <LinearLayout android:id="@+id/toolsList" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:paddingVertical="14dp">
+                <Button android:id="@+id/dismissTools" style="@style/ToolRow" android:drawableStart="@drawable/ic_close" android:text="@string/close"/>
+                <Button android:id="@+id/immersive" style="@style/ToolRow" android:drawableStart="@drawable/ic_expand_video" android:text="@string/site_screen"/>
+                <Button android:id="@+id/playerButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_play" android:text="@string/player"/>
+                <Button android:id="@+id/desktopButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_desktop" android:text="@string/display_mode"/>
+                <Button android:id="@+id/reloadButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_refresh" android:text="@string/reload"/>
+                <Button android:id="@+id/forwardButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_forward" android:text="@string/forward"/>
+                <Button android:id="@+id/privateButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_private" android:text="@string/private_mode"/>
+                <Button android:id="@+id/addTabTool" style="@style/ToolRow" android:drawableStart="@drawable/ic_tabs" android:text="@string/new_tab"/>
+                <Button android:id="@+id/voiceButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_mic" android:text="@string/search_voice"/>
+                <Button android:id="@+id/keyboardButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_keyboard" android:text="@string/keyboard"/>
+                <Button android:id="@+id/themeButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_theme" android:text="@string/theme_toggle"/>
+                <Button android:id="@+id/pairPhone" style="@style/ToolRow" android:drawableStart="@drawable/ic_phone" android:text="@string/link_phone"/>
+                <Button android:id="@+id/iptvButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_tv" android:text="@string/iptv"/>
+                <Button android:id="@+id/filesButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_folder" android:text="@string/files"/>
+                <Button android:id="@+id/settingsButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_settings" android:text="@string/settings"/>
+                <Button android:id="@+id/closeButton" style="@style/ToolRow" android:drawableStart="@drawable/ic_close" android:text="@string/close_current_tab"/>
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
 </FrameLayout>

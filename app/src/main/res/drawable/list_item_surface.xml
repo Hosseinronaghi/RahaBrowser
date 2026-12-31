@@ -1,5 +1,6 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_selected="true" android:drawable="@color/navy_800"/>
+    <item android:state_selected="true"><shape><solid android:color="@color/navy_800"/><stroke android:width="2dp" android:color="@color/focus"/><corners android:radius="10dp"/></shape></item>
+    <item android:state_activated="true" android:drawable="@color/navy_800"/>
     <item android:state_hovered="true" android:drawable="@color/navy_800"/>
     <item android:state_pressed="true" android:drawable="@color/navy_800"/>
     <item android:drawable="@android:color/transparent"/>

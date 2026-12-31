@@ -21,6 +21,14 @@ final class BrowserStore {
         if (!removed) list.add(0, new Entry(cleanTitle(title, url), url));
         write("favorites", list, 60);
     }
+    void moveFirst(String url) {
+        List<Entry> list = favorites();
+        for (int i=0;i<list.size();i++) if(list.get(i).url().equals(url)){
+            list.add(0,list.remove(i));
+            write("favorites",list,60);
+            return;
+        }
+    }
     void addHistory(String title, String url) {
         if (!isPublicWebUrl(url)) return;
         List<Entry> list = new ArrayList<>(history());
